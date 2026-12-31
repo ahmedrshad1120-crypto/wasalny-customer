@@ -1,4 +1,5 @@
-name: Build Wasalny Customer APK
+
+name: Build Wasalny App APK
 
 on:
   workflow_dispatch:
@@ -32,10 +33,13 @@ jobs:
         run: flutter pub get
 
       - name: Build APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_PUBLISHABLE_KEY="${{ secrets.SUPABASE_PUBLISHABLE_KEY }}"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: wasalny-customer-apk
+          name: wasalny-app-apk
           path: build/app/outputs/flutter-apk/app-release.apk
