@@ -149,7 +149,7 @@ class _TripPanelState extends State<TripPanel> {
             return Column(children: offers.map((offer) => Card(child: ListTile(
               title: Text('عرض السائق: ${offer['proposed_fare']} جنيه'),
               subtitle: Text('رقم الرحلة: ${offer['trip_id']}'),
-              trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(
                   tooltip: 'قبول العرض', onPressed: _busy ? null : () => _run(
                     () => _repository.acceptOffer(offer['id'] as String), 'تم قبول العرض وتأكيد السائق.',
