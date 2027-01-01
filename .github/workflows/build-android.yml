@@ -31,18 +31,43 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.wasalny .
 
+      - name: Ensure Android internet permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest.exists():
+              raise SystemExit("AndroidManifest.xml was not generated")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          android_name = "{http://schemas.android.com/apk/res/android}name"
+          permission = "android.permission.INTERNET"
+          if not any(node.get(android_name) == permission for node in root.findall("uses-permission")):
+              ET.SubElement(root, "uses-permission", {android_name: permission})
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Verified INTERNET permission in AndroidManifest.xml")
+          PY
+
       - name: Install dependencies
         run: flutter pub get
 
       - name: Build release APK
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         run: |
           if [ -z "$SUPABASE_ANON_KEY" ]; then
             echo "Missing GitHub Actions secret: SUPABASE_ANON_KEY"
             exit 1
           fi
-          flutter build apk --release --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          SUPABASE_URL="${SUPABASE_URL:-https://jtinryxmrknwryvooyyz.supabase.co}"
+          case "$SUPABASE_URL" in https://*) ;; *) echo "SUPABASE_URL must use HTTPS"; exit 1 ;; esac
+          flutter build apk --release \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
