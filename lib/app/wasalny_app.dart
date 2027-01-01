@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../features/auth/auth_page.dart';
+import '../features/home/role_home_page.dart';
 import '../core/theme/app_theme.dart';
 
 class WasalnyApp extends StatelessWidget {
@@ -11,33 +14,12 @@ class WasalnyApp extends StatelessWidget {
       title: 'وصلني',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const _StartupPage(),
-    );
-  }
-}
-
-class _StartupPage extends StatelessWidget {
-  const _StartupPage();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.electric_rickshaw, size: 76, color: AppTheme.primary),
-                SizedBox(height: 16),
-                Text('وصلني', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-                SizedBox(height: 8),
-                Text('يجري تجهيز التطبيق...', textAlign: TextAlign.center),
-              ],
-            ),
-          ),
-        ),
+      home: StreamBuilder<AuthState>(
+        stream: Supabase.instance.client.auth.onAuthStateChange,
+        builder: (context, snapshot) {
+          final session = Supabase.instance.client.auth.currentSession;
+          return session == null ? const AuthPage() : const RoleHomePage();
+        },
       ),
     );
   }
