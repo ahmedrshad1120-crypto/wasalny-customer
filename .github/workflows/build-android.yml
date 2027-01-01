@@ -47,8 +47,12 @@ jobs:
           permission = "android.permission.INTERNET"
           if not any(node.get(android_name) == permission for node in root.findall("uses-permission")):
               ET.SubElement(root, "uses-permission", {android_name: permission})
+          application = root.find("application")
+          if application is None:
+              raise SystemExit("Android application element is missing")
+          application.set(android_name.replace("name", "label"), "وصلني")
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Verified INTERNET permission in AndroidManifest.xml")
+          print("Verified INTERNET permission and Arabic app label in AndroidManifest.xml")
           PY
 
       - name: Install dependencies
