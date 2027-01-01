@@ -7,7 +7,7 @@ class TripRepository {
 
   Future<List<Map<String, dynamic>>> loadTrips({required String role}) async {
     final userId = _client.auth.currentUser?.id;
-    if (userId == null) throw const AuthException('Authentication required');
+    if (userId == null) throw StateError('Authentication required');
 
     final query = _client.from('trips').select(
       'id, customer_id, driver_id, pickup_address, destination_address, distance_km, fare, status, trip_type, created_at',
