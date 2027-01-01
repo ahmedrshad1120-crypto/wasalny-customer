@@ -62,7 +62,8 @@ class _RoleHomePageState extends State<RoleHomePage> {
         final driverProfile = driverRows is Map<String, dynamic>
             ? driverRows
             : (driverRows is List && driverRows.isNotEmpty ? driverRows.first as Map<String, dynamic> : <String, dynamic>{});
-        final approved = driverProfile['approval_status'] == 'approved';
+        final approvalStatus = driverProfile['approval_status'] as String? ?? 'pending';
+        final approved = approvalStatus == 'approved';
 
         return Scaffold(
           appBar: AppBar(
@@ -82,6 +83,8 @@ class _RoleHomePageState extends State<RoleHomePage> {
                   const SizedBox(height: 24),
                   if (!active)
                     const _StatusCard(title: 'الحساب موقوف مؤقتًا', detail: 'يرجى التواصل مع الإدارة لمراجعة الحساب.', icon: Icons.pause_circle_outline)
+                  else if (role == 'driver' && approvalStatus == 'rejected')
+                    const _StatusCard(title: 'تم رفض طلب السائق', detail: 'يرجى التواصل مع الإدارة لمعرفة المطلوب لاستكمال المراجعة.', icon: Icons.cancel_outlined)
                   else if (role == 'driver' && !approved)
                     const _StatusCard(title: 'طلب السائق قيد المراجعة', detail: 'سيتم تفعيل استقبال الرحلات بعد موافقة الإدارة.', icon: Icons.hourglass_top)
                   else if (role == 'driver')
