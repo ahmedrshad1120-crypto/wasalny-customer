@@ -21,7 +21,7 @@ class _RoleHomePageState extends State<RoleHomePage> {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) return null;
-    return client.from('profiles').select('full_name, role, account_status, is_active')
+    return client.from('profiles').select('full_name, role, account_status, is_active, drivers(approval_status)')
       .eq('id', user.id).maybeSingle();
   }
 
@@ -56,7 +56,11 @@ class _RoleHomePageState extends State<RoleHomePage> {
         final role = profile['role'] as String? ?? 'customer';
         final name = profile['full_name'] as String? ?? '';
         final active = profile['is_active'] == true;
-        final approved = profile['account_status'] == 'approved';
+        final driverRows = profile['drivers'];
+        final driverProfile = driverRows is Map<String, dynamic>
+            ? driverRows
+            : (driverRows is List && driverRows.isNotEmpty ? driverRows.first as Map<String, dynamic> : <String, dynamic>{});
+        final approved = driverProfile['approval_status'] == 'approved';
 
         return Scaffold(
           appBar: AppBar(
