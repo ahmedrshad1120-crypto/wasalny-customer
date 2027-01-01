@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_service.dart';
+import '../../core/network/network_diagnostics_button.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
