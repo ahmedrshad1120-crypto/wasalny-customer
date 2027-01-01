@@ -1,0 +1,44 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+class TripRepository {
+  TripRepository(this._client);
+
+  final SupabaseClient _client;
+
+  Future<List<Map<String, dynamic>>> loadTrips({required String role}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw const AuthException('Authentication required');
+
+    final query = _client.from('trips').select(
+      'id, customer_id, driver_id, pickup_address, destination_address, distance_km, fare, status, trip_type, created_at',
+    );
+
+    final rows = role == 'driver'
+        ? await query.eq('driver_id', userId).order('created_at', ascending: false).limit(30)
+        : await query.eq('customer_id', userId).order('created_at', ascending: false).limit(30);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<List<Map<String, dynamic>>> loadAvailableTrips() async {
+    final rows = await _client.from('trips').select(
+      'id, pickup_address, destination_address, distance_km, fare, status, trip_type, created_at',
+    ).isFilter('driver_id', null).eq('status', 'requested')
+      .order('created_at', ascending: false).limit(30);
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  Future<void> acceptTrip(String tripId) async {
+    await _client.rpc('accept_wasalny_trip', params: {'p_trip_id': tripId});
+  }
+
+  Future<void> updateStatus(String tripId, String status) async {
+    await _client.rpc('update_wasalny_trip_status', params: {
+      'p_trip_id': tripId,
+      'p_new_status': status,
+    });
+  }
+
+  Future<void> cancelTrip(String tripId) async {
+    await _client.rpc('cancel_wasalny_trip', params: {'p_trip_id': tripId});
+  }
+}
