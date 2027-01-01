@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../trips/trip_panel.dart';
+
 class RoleHomePage extends StatefulWidget {
   const RoleHomePage({super.key});
 
@@ -83,9 +85,13 @@ class _RoleHomePageState extends State<RoleHomePage> {
                   else if (role == 'driver' && !approved)
                     const _StatusCard(title: 'طلب السائق قيد المراجعة', detail: 'سيتم تفعيل استقبال الرحلات بعد موافقة الإدارة.', icon: Icons.hourglass_top)
                   else if (role == 'driver')
-                    const _StatusCard(title: 'حساب السائق جاهز', detail: 'سيتم تفعيل شاشة استقبال الرحلات وتتبعها في المرحلة التالية.', icon: Icons.local_taxi)
+                    const _StatusCard(title: 'حساب السائق جاهز', detail: 'يمكنك متابعة الرحلات المتاحة والرحلات المسندة إليك.', icon: Icons.local_taxi)
                   else
-                    const _StatusCard(title: 'حساب العميل جاهز', detail: 'سيتم تفعيل حجز الرحلات وتتبع السائق في المرحلة التالية.', icon: Icons.map_outlined),
+                    const _StatusCard(title: 'حساب العميل جاهز', detail: 'يمكنك متابعة حالة رحلاتك وسجل الطلبات.', icon: Icons.map_outlined),
+                  if (active && (role == 'customer' || (role == 'driver' && approved))) ...[
+                    const SizedBox(height: 20),
+                    TripPanel(role: role),
+                  ],
                   const SizedBox(height: 16),
                   const Text('عمولة وصلني 10% • الحد الأدنى لرحلة التوك توك 15 جنيهًا',
                     textAlign: TextAlign.center),
