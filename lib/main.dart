@@ -167,6 +167,26 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
+  // DNS lookup failures happen before the request reaches Supabase.
+  // Retry only this specific failure; do not retry arbitrary auth errors.
+  Future<T> _withDnsRetry<T>(Future<T> Function() request) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await request();
+      } catch (error) {
+        final details = error.toString().toLowerCase();
+        final isDnsError = details.contains('failed host lookup') ||
+            details.contains('no address associated with hostname') ||
+            details.contains('errno = 7');
+
+        if (!isDnsError || attempt == 2) rethrow;
+        await Future.delayed(Duration(seconds: attempt + 1));
+      }
+    }
+
+    throw StateError('DNS retry attempts exhausted.');
+  }
+
   Future<void> submit() async {
     if (email.text.trim().isEmpty ||
         password.text.length < 6) {
@@ -192,7 +212,7 @@ class _AuthPageState extends State<AuthPage> {
 
     try {
       if (registering) {
-        final response = await supabase.auth.signUp(
+        final response = await _withDnsRetry(() => supabase.auth.signUp(
           email: email.text.trim(),
           password: password.text,
           data: {
@@ -204,7 +224,7 @@ class _AuthPageState extends State<AuthPage> {
               'vehicle_number': vehicleNumber.text.trim(),
             },
           },
-        );
+        ));
 
         if (!mounted) return;
 
@@ -219,10 +239,10 @@ class _AuthPageState extends State<AuthPage> {
 
         await enterAccount(response.user!.id);
       } else {
-        await supabase.auth.signInWithPassword(
+        await _withDnsRetry(() => supabase.auth.signInWithPassword(
           email: email.text.trim(),
           password: password.text,
-        );
+        ));
 
         final user = supabase.auth.currentUser;
         if (user == null) throw Exception('تعذر تحديد الحساب.');
@@ -232,7 +252,20 @@ class _AuthPageState extends State<AuthPage> {
     } on AuthException catch (e) {
       message(e.message);
     } catch (e) {
-      message('تعذر إتمام العملية: $e');
+      final errorText = e.toString().toLowerCase();
+      final isDnsError = errorText.contains('failed host lookup') ||
+          errorText.contains('no address associated with hostname') ||
+          errorText.contains('errno = 7');
+
+      if (isDnsError) {
+        message(
+          'تعذر الوصول إلى خادم وصلني عبر شبكة الإنترنت الحالية. '
+          'أعد المحاولة بعد لحظات أو بدّل بين Wi-Fi وبيانات الهاتف. '
+          'لم يتم إرسال طلب التسجيل إلى الخادم.',
+        );
+      } else {
+        message('تعذر إتمام العملية: $e');
+      }
     } finally {
       if (mounted) setState(() => loading = false);
     }
