@@ -2,6 +2,9 @@ name: Build Wasalny APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
@@ -24,6 +27,15 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+
+      - name: Verify Supabase build secret
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::GitHub Actions secret SUPABASE_ANON_KEY is missing."
+            exit 1
+          fi
 
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name=wasalny_customer .
