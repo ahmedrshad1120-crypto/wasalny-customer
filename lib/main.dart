@@ -95,7 +95,20 @@ class _CustomerState extends State<Customer>{
  Widget trip(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
  Row(children:[Expanded(child:Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),Chip(label:Text(statusText(t['status'])))]),
  Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),Text('السعر: '+price(t['fare']),style:const TextStyle(color:green,fontWeight:FontWeight.bold)),
- if(t['trip_type']=='outside'&&t['status']=='requested')StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('trip_offers').stream(primaryKey:['id']).eq('trip_id',t['id']).order('proposed_fare'),builder:(c,s){if(!s.hasData)return const LinearProgressIndicator();final offers=s.data!.where((o)=>o['status']=='pending').toList();if(offers.isEmpty)return const Text('لم تصل عروض بعد');return Column(children:offers.map((o)=>ListTile(contentPadding:EdgeInsets.zero,title:Text(price(o['proposed_fare'])),subtitle:const Text('عرض من سائق معتمد'),trailing:TextButton(onPressed:()=>acceptOffer(o['id'].toString()),child:const Text('قبول'))).toList());}),
+ if(t['trip_type']=='outside'&&t['status']=='requested')
+   StreamBuilder<List<Map<String,dynamic>>>(
+     stream:db.from('trip_offers').stream(primaryKey:['id']).eq('trip_id',t['id']).order('proposed_fare'),
+     builder:(c,s){
+       if(!s.hasData)return const LinearProgressIndicator();
+       final offers=s.data!.where((o)=>o['status']=='pending').toList();
+       if(offers.isEmpty)return const Text('لم تصل عروض بعد');
+       return Column(children:offers.map<Widget>((o)=>ListTile(
+         contentPadding:EdgeInsets.zero,
+         title:Text(price(o['proposed_fare'])),
+         subtitle:const Text('عرض من سائق معتمد'),
+         trailing:TextButton(onPressed:()=>acceptOffer(o['id'].toString()),child:const Text('قبول')),
+       )).toList());
+     }),
  if(t['status']=='requested')TextButton(onPressed:()async{try{await db.rpc('cancel_wasalny_trip',params:{'p_trip_id':t['id']});}catch(e){if(mounted)msg(context,e.toString());}},child:const Text('إلغاء الرحلة'))
  ])));
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
@@ -111,6 +124,25 @@ class _DriverState extends State<Driver>{
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
  Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('قبول الرحلة'))])));
- Widget mine()=>StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('trips').stream(primaryKey:['id']).eq('driver_id',db.auth.currentUser!.id).order('created_at',ascending:false),builder:(c,s){if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لم تقبل أي رحلة بعد'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map((t){final st=t['status'];final next=st=='accepted'?'arrived':st=='arrived'?'in_progress':st=='in_progress'?'completed':null;final label=next=='arrived'?'وصلت للعميل':next=='in_progress'?'بدء الرحلة':next=='completed'?'إنهاء الرحلة':null;return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['pickup_address']+' ← '+t['destination_address'],style:const TextStyle(fontWeight:FontWeight.bold)),Text('الحالة: '+statusText(st)),Text('السعر: '+price(t['fare'])),if(label!=null)FilledButton(onPressed:()=>change(t['id'].toString(),next),child:Text(label))])));}).toList());});
+ Widget mine()=>StreamBuilder<List<Map<String,dynamic>>>(
+   stream:db.from('trips').stream(primaryKey:['id']).eq('driver_id',db.auth.currentUser!.id).order('created_at',ascending:false),
+   builder:(c,s){
+     if(!s.hasData)return const Center(child:CircularProgressIndicator());
+     if(s.data!.isEmpty)return const Center(child:Text('لم تقبل أي رحلة بعد'));
+     return ListView(padding:const EdgeInsets.all(12),children:s.data!.map<Widget>((t){
+       final st=t['status'] as String;
+       final String? next=st=='accepted'?'arrived':st=='arrived'?'in_progress':st=='in_progress'?'completed':null;
+       final label=next=='arrived'?'وصلت للعميل':next=='in_progress'?'بدء الرحلة':next=='completed'?'إنهاء الرحلة':null;
+       return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
+         crossAxisAlignment:CrossAxisAlignment.start,
+         children:[
+           Text('${t['pickup_address']} ← ${t['destination_address']}',style:const TextStyle(fontWeight:FontWeight.bold)),
+           Text('الحالة: '+statusText(st)),
+           Text('السعر: '+price(t['fare'])),
+           if(label!=null)FilledButton(onPressed:()=>change(t['id'].toString(),next!),child:Text(label)),
+         ],
+       )));
+     }).toList());
+   });
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.pending_actions,size:70,color:green),Text(approval=='rejected'?'تم رفض الحساب. تواصل مع الإدارة.':'حسابك قيد مراجعة الإدارة. ستظهر الرحلات بعد الاعتماد.',textAlign:TextAlign.center),OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
 }
