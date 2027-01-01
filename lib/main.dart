@@ -1,589 +1,116 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-// Optional alternate Supabase-compatible HTTPS endpoint. Configure only after
-// deploying and verifying a trusted proxy or Supabase custom domain.
-const supabaseUrl = String.fromEnvironment(
-  'SUPABASE_URL',
-  defaultValue: 'https://jtinryxmrknwryvooyyz.supabase.co',
-);
-
-// يمرر مفتاح Supabase العام وقت تشغيل التطبيق.
+const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://jtinryxmrknwryvooyyz.supabase.co');
 const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+const green = Color(0xFF087F5B);
+final db = Supabase.instance.client;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (supabaseKey.isEmpty) { runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('إعداد الاتصال غير مكتمل'))))); return; }
+  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  runApp(const App());
+}
+class App extends StatelessWidget {
+  const App({super.key});
+  @override Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner:false, title:'وصلني',
+    theme:ThemeData(useMaterial3:true,colorScheme:ColorScheme.fromSeed(seedColor:green),fontFamily:'Arial',scaffoldBackgroundColor:const Color(0xFFF5F7F6)),
+    home:const Start());
+}
+void msg(BuildContext c,String s)=>ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(s)));
+Future<T> retry<T>(Future<T> Function() f) async {
+  for(var i=0;i<3;i++){try{return await f();}catch(e){final s=e.toString().toLowerCase();final dns=s.contains('failed host lookup')||s.contains('errno = 7')||s.contains('no address associated with hostname');if(!dns||i==2)rethrow;await Future.delayed(Duration(seconds:i+1));}}
+  throw Exception('network');
+}
+class Start extends StatefulWidget {const Start({super.key}); @override State<Start> createState()=>_StartState();}
+class _StartState extends State<Start>{
+ bool loading=true;
+ @override void initState(){super.initState();check();}
+ Future<void> check()async{final u=db.auth.currentUser;if(u!=null){try{final p=await db.from('profiles').select('role,is_active').eq('id',u.id).single();if(!mounted)return;if(p['is_active']==true){go(p['role']);return;}}catch(_){}}
+ if(mounted)setState(()=>loading=false);}
+ void go(String role)=>Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>role=='driver'?const Driver():const Customer()));
+ @override Widget build(BuildContext c)=>loading?const Scaffold(body:Center(child:CircularProgressIndicator())):const Login();
+}
+class Login extends StatefulWidget{const Login({super.key});@override State<Login> createState()=>_LoginState();}
+class _LoginState extends State<Login>{
+ final name=TextEditingController(),phone=TextEditingController(),email=TextEditingController(),pass=TextEditingController(),vehicle=TextEditingController(text:'توكتوك'),number=TextEditingController();
+ bool register=false,busy=false,hide=true;String role='customer';
+ @override void dispose(){for(final c in [name,phone,email,pass,vehicle,number]){c.dispose();}super.dispose();}
+ Future<void> submit()async{
+ if(email.text.trim().isEmpty||pass.text.length<6){msg(context,'أدخل البريد وكلمة مرور من 6 أحرف على الأقل');return;}
+ if(register&&(name.text.trim().isEmpty||phone.text.trim().isEmpty)){msg(context,'أدخل الاسم ورقم الهاتف');return;}
+ if(register&&role=='driver'&&(vehicle.text.trim().isEmpty||number.text.trim().isEmpty)){msg(context,'أدخل بيانات المركبة');return;}
+ setState(()=>busy=true);
+ try{
+ if(register){final r=await retry(()=>db.auth.signUp(email:email.text.trim(),password:pass.text,data:{'full_name':name.text.trim(),'phone':phone.text.trim(),'role':role,'vehicle_type':vehicle.text.trim(),'vehicle_number':number.text.trim()}));
+ if(!mounted)return;if(r.session==null){msg(context,'تم إنشاء الحساب. أكد بريدك الإلكتروني ثم سجل الدخول.');setState(()=>register=false);return;} await enter(r.user!.id);
+ }else{await retry(()=>db.auth.signInWithPassword(email:email.text.trim(),password:pass.text));final u=db.auth.currentUser;if(u==null)throw Exception('تعذر تحديد الحساب');await enter(u.id);}
+ }on AuthException catch(e){if(mounted)msg(context,e.message);}catch(e){if(mounted)msg(context,'تعذر إتمام العملية: '+e.toString());}finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> enter(String id)async{final p=await db.from('profiles').select('role,is_active').eq('id',id).single();if(p['is_active']!=true){await db.auth.signOut();throw Exception('الحساب غير نشط');}if(!mounted)return;Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>p['role']=='driver'?const Driver():const Customer()));}
+ Widget field(TextEditingController c,String label,{bool secret=false,TextInputType type=TextInputType.text})=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:c,keyboardType:type,obscureText:secret&&hide,decoration:InputDecoration(labelText:label,suffixIcon:secret?IconButton(onPressed:()=>setState(()=>hide=!hide),icon:Icon(hide?Icons.visibility:Icons.visibility_off)):null)));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني'),backgroundColor:green,foregroundColor:Colors.white),body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ const Icon(Icons.electric_rickshaw,size:76,color:green),Text(register?'إنشاء حساب':'تسجيل الدخول',textAlign:TextAlign.center,style:const TextStyle(fontSize:25,fontWeight:FontWeight.bold)),const SizedBox(height:20),
+ if(register)...[SegmentedButton<String>(segments:const [ButtonSegment(value:'customer',label:Text('عميل')),ButtonSegment(value:'driver',label:Text('سائق'))],selected:{role},onSelectionChanged:(v)=>setState(()=>role=v.first)),const SizedBox(height:14),field(name,'الاسم بالكامل'),field(phone,'رقم الهاتف',type:TextInputType.phone)],
+ field(email,'البريد الإلكتروني',type:TextInputType.emailAddress),field(pass,'كلمة المرور',secret:true),
+ if(register&&role=='driver')... [field(vehicle,'نوع المركبة'),field(number,'رقم المركبة')],
+ FilledButton(onPressed:busy?null:submit,style:FilledButton.styleFrom(backgroundColor:green,padding:const EdgeInsets.all(16)),child:busy?const CircularProgressIndicator(color:Colors.white):Text(register?'إنشاء الحساب':'دخول')),
+ TextButton(onPressed:busy?null:()=>setState(()=>register=!register),child:Text(register?'لديك حساب؟ تسجيل الدخول':'إنشاء حساب جديد'))
+ ])))));
+}
+Future<void> logout(BuildContext c)async{await db.auth.signOut();if(!c.mounted)return;Navigator.pushAndRemoveUntil(c,MaterialPageRoute(builder:(_)=>const Login()),(_)=>false);}
+String statusText(String s)=>{'requested':'بانتظار سائق','accepted':'تم قبول الرحلة','arrived':'السائق وصل','in_progress':'الرحلة جارية','completed':'مكتملة','cancelled':'ملغاة'}[s]??s;
+String price(dynamic v)=>v==null?'بانتظار عرض السعر':(v as num).toStringAsFixed(2)+' جنيه';
 
-  if (supabaseKey.isEmpty) {
-    runApp(const ConfigErrorApp());
-    return;
-  }
-
-  await Supabase.initialize(
-    url: supabaseUrl,
-    anonKey: supabaseKey,
-  );
-
-  runApp(const WasalnyApp());
+class Customer extends StatefulWidget{const Customer({super.key});@override State<Customer> createState()=>_CustomerState();}
+class _CustomerState extends State<Customer>{
+ final from=TextEditingController(),to=TextEditingController(),km=TextEditingController();bool busy=false;
+ Stream<List<Map<String,dynamic>>> get feed=>db.from('trips').stream(primaryKey:['id']).eq('customer_id',db.auth.currentUser!.id).order('created_at',ascending:false);
+ @override void dispose(){from.dispose();to.dispose();km.dispose();super.dispose();}
+ Future<void> create(String type)async{
+ final distance=double.tryParse(km.text.replaceAll(',','.'));
+ if(from.text.trim().isEmpty||to.text.trim().isEmpty||distance==null||distance<=0){msg(context,'أدخل العنوانين والمسافة الصحيحة بالكيلومتر');return;}
+ setState(()=>busy=true);
+ try{
+ if(type=='city'){
+ final cfg=await db.from('app_settings').select('kilometer_price').eq('id',1).single();
+ if((cfg['kilometer_price'] as num)<=0)throw Exception('الإدارة لم تحدد سعر الكيلومتر بعد');
+ await db.rpc('create_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});
+ }else{await db.rpc('create_outside_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});}
+ if(!mounted)return;from.clear();to.clear();km.clear();Navigator.pop(context);msg(context,type=='city'?'تم إرسال طلب الرحلة':'تم نشر الرحلة لاستقبال عروض السائقين');
+ }catch(e){if(mounted)msg(context,'تعذر إنشاء الرحلة: '+e.toString());}finally{if(mounted)setState(()=>busy=false);}
+ }
+ void newTrip()=>showModalBottomSheet(context:context,isScrollControlled:true,useSafeArea:true,builder:(ctx)=>Padding(padding:EdgeInsets.fromLTRB(18,20,18,MediaQuery.of(ctx).viewInsets.bottom+18),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ const Text('طلب رحلة',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),const SizedBox(height:14),
+ TextField(controller:from,decoration:const InputDecoration(labelText:'مكان الانطلاق')),const SizedBox(height:10),
+ TextField(controller:to,decoration:const InputDecoration(labelText:'الوجهة')),const SizedBox(height:10),
+ TextField(controller:km,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'المسافة بالكيلومتر')),const SizedBox(height:12),
+ FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('رحلة داخل المدينة')),
+ OutlinedButton(onPressed:busy?null:()=>create('outside'),child:const Text('رحلة خارج المدينة')),
+ const Text('في الرحلات خارج المدينة، السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
+ ]))));
+ Future<void> acceptOffer(String id)async{try{await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
+ Widget trip(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+ Row(children:[Expanded(child:Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),Chip(label:Text(statusText(t['status'])))]),
+ Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),Text('السعر: '+price(t['fare']),style:const TextStyle(color:green,fontWeight:FontWeight.bold)),
+ if(t['trip_type']=='outside'&&t['status']=='requested')FutureBuilder<List<Map<String,dynamic>>>(future:db.from('trip_offers').select('id,proposed_fare,status').eq('trip_id',t['id']).eq('status','pending').order('proposed_fare'),builder:(c,s){if(!s.hasData)return const LinearProgressIndicator();if(s.data!.isEmpty)return const Text('لم تصل عروض بعد');return Column(children:s.data!.map((o)=>ListTile(contentPadding:EdgeInsets.zero,title:Text(price(o['proposed_fare'])),subtitle:const Text('عرض من سائق معتمد'),trailing:TextButton(onPressed:()=>acceptOffer(o['id'].toString()),child:const Text('قبول'))).toList());}),
+ if(t['status']=='requested')TextButton(onPressed:()async{try{await db.rpc('cancel_wasalny_trip',params:{'p_trip_id':t['id']});}catch(e){if(mounted)msg(context,e.toString());}},child:const Text('إلغاء الرحلة'))
+ ])));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
 }
 
-final supabase = Supabase.instance.client;
-
-const green = Color(0xFF087F5B);
-
-class ConfigErrorApp extends StatelessWidget {
-  const ConfigErrorApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'يلزم تمرير مفتاح Supabase العام عند تشغيل التطبيق.',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class WasalnyApp extends StatelessWidget {
-  const WasalnyApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'وصلني',
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: green),
-        fontFamily: 'Arial',
-      ),
-      home: const StartPage(),
-    );
-  }
-}
-
-class StartPage extends StatefulWidget {
-  const StartPage({super.key});
-
-  @override
-  State<StartPage> createState() => _StartPageState();
-}
-
-class _StartPageState extends State<StartPage> {
-  bool checking = true;
-
-  @override
-  void initState() {
-    super.initState();
-    checkSession();
-  }
-
-  Future<void> checkSession() async {
-    final user = supabase.auth.currentUser;
-
-    if (user != null) {
-      try {
-        final profile = await supabase
-            .from('profiles')
-            .select('role,is_active')
-            .eq('id', user.id)
-            .single();
-
-        if (!mounted) return;
-
-        if (profile['is_active'] == true) {
-          openHome(profile['role'] as String);
-          return;
-        }
-      } catch (_) {}
-    }
-
-    if (mounted) {
-      setState(() => checking = false);
-    }
-  }
-
-  void openHome(String role) {
-    final page = role == 'driver'
-        ? const DriverPage()
-        : const CustomerPage();
-
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => page),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (checking) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    return const AuthPage();
-  }
-}
-
-class AuthPage extends StatefulWidget {
-  const AuthPage({super.key});
-
-  @override
-  State<AuthPage> createState() => _AuthPageState();
-}
-
-class _AuthPageState extends State<AuthPage> {
-  final name = TextEditingController();
-  final phone = TextEditingController();
-  final email = TextEditingController();
-  final password = TextEditingController();
-  final vehicleType = TextEditingController();
-  final vehicleNumber = TextEditingController();
-
-  String role = 'customer';
-  bool registering = false;
-  bool loading = false;
-  bool obscure = true;
-
-  @override
-  void dispose() {
-    name.dispose();
-    phone.dispose();
-    email.dispose();
-    password.dispose();
-    vehicleType.dispose();
-    vehicleNumber.dispose();
-    super.dispose();
-  }
-
-  void message(String value) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(value)),
-    );
-  }
-
-  // DNS lookup failures happen before the request reaches Supabase.
-  // Retry only this specific failure; do not retry arbitrary auth errors.
-  Future<T> _withDnsRetry<T>(Future<T> Function() request) async {
-    for (var attempt = 0; attempt < 3; attempt++) {
-      try {
-        return await request();
-      } catch (error) {
-        final details = error.toString().toLowerCase();
-        final isDnsError = details.contains('failed host lookup') ||
-            details.contains('no address associated with hostname') ||
-            details.contains('errno = 7');
-
-        if (!isDnsError || attempt == 2) rethrow;
-        await Future.delayed(Duration(seconds: attempt + 1));
-      }
-    }
-
-    throw StateError('DNS retry attempts exhausted.');
-  }
-
-  Future<void> submit() async {
-    if (email.text.trim().isEmpty ||
-        password.text.length < 6) {
-      message('أدخل البريد الإلكتروني وكلمة مرور لا تقل عن 6 أحرف.');
-      return;
-    }
-
-    if (registering &&
-        (name.text.trim().isEmpty || phone.text.trim().isEmpty)) {
-      message('أدخل الاسم ورقم الهاتف.');
-      return;
-    }
-
-    if (registering &&
-        role == 'driver' &&
-        (vehicleType.text.trim().isEmpty ||
-            vehicleNumber.text.trim().isEmpty)) {
-      message('أدخل نوع المركبة ورقمها.');
-      return;
-    }
-
-    setState(() => loading = true);
-
-    try {
-      if (registering) {
-        final response = await _withDnsRetry(() => supabase.auth.signUp(
-          email: email.text.trim(),
-          password: password.text,
-          data: {
-            'full_name': name.text.trim(),
-            'phone': phone.text.trim(),
-            'role': role,
-            if (role == 'driver') ...{
-              'vehicle_type': vehicleType.text.trim(),
-              'vehicle_number': vehicleNumber.text.trim(),
-            },
-          },
-        ));
-
-        if (!mounted) return;
-
-        if (response.session == null) {
-          message('تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد التسجيل.');
-          setState(() {
-            registering = false;
-            loading = false;
-          });
-          return;
-        }
-
-        await enterAccount(response.user!.id);
-      } else {
-        await _withDnsRetry(() => supabase.auth.signInWithPassword(
-          email: email.text.trim(),
-          password: password.text,
-        ));
-
-        final user = supabase.auth.currentUser;
-        if (user == null) throw Exception('تعذر تحديد الحساب.');
-
-        await enterAccount(user.id);
-      }
-    } on AuthException catch (e) {
-      message(e.message);
-    } catch (e) {
-      final errorText = e.toString().toLowerCase();
-      final isDnsError = errorText.contains('failed host lookup') ||
-          errorText.contains('no address associated with hostname') ||
-          errorText.contains('errno = 7');
-
-      if (isDnsError) {
-        message(
-          'تعذر الوصول إلى خادم وصلني عبر شبكة الإنترنت الحالية. '
-          'أعد المحاولة بعد لحظات أو بدّل بين Wi-Fi وبيانات الهاتف. '
-          'لم يتم إرسال طلب التسجيل إلى الخادم.',
-        );
-      } else {
-        message('تعذر إتمام العملية: $e');
-      }
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
-  Future<void> enterAccount(String userId) async {
-    final profile = await supabase
-        .from('profiles')
-        .select('role,is_active')
-        .eq('id', userId)
-        .single();
-
-    if (profile['is_active'] != true) {
-      await supabase.auth.signOut();
-      throw Exception('الحساب غير نشط. يرجى التواصل مع الإدارة.');
-    }
-
-    final accountRole = profile['role'] as String;
-
-    if (!mounted) return;
-
-    final page = accountRole == 'driver'
-        ? const DriverPage()
-        : const CustomerPage();
-
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => page),
-    );
-  }
-
-  Widget field(
-    TextEditingController controller,
-    String label, {
-    TextInputType keyboard = TextInputType.text,
-    bool secret = false,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 13),
-      child: TextField(
-        controller: controller,
-        keyboardType: keyboard,
-        obscureText: secret && obscure,
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          filled: true,
-          fillColor: Colors.white,
-          suffixIcon: secret
-              ? IconButton(
-                  icon: Icon(
-                    obscure ? Icons.visibility : Icons.visibility_off,
-                  ),
-                  onPressed: () => setState(() => obscure = !obscure),
-                )
-              : null,
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7F6),
-      appBar: AppBar(
-        backgroundColor: green,
-        foregroundColor: Colors.white,
-        title: const Text('وصلني'),
-        centerTitle: true,
-      ),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(22),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Icon(Icons.electric_rickshaw, size: 75, color: green),
-                const SizedBox(height: 12),
-                Text(
-                  registering ? 'إنشاء حساب جديد' : 'تسجيل الدخول',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 25,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                if (registering) ...[
-                  const Text(
-                    'نوع الحساب',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(
-                        value: 'customer',
-                        label: Text('عميل'),
-                        icon: Icon(Icons.person),
-                      ),
-                      ButtonSegment(
-                        value: 'driver',
-                        label: Text('سائق'),
-                        icon: Icon(Icons.electric_rickshaw),
-                      ),
-                    ],
-                    selected: {role},
-                    onSelectionChanged: (value) {
-                      setState(() => role = value.first);
-                    },
-                  ),
-                  const SizedBox(height: 18),
-                  field(name, 'الاسم بالكامل'),
-                  field(
-                    phone,
-                    'رقم الهاتف',
-                    keyboard: TextInputType.phone,
-                  ),
-                ],
-
-                field(
-                  email,
-                  'البريد الإلكتروني',
-                  keyboard: TextInputType.emailAddress,
-                ),
-                field(password, 'كلمة المرور', secret: true),
-
-                if (registering && role == 'driver') ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'بيانات المركبة',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  field(vehicleType, 'نوع المركبة'),
-                  field(vehicleNumber, 'رقم المركبة'),
-                ],
-
-                const SizedBox(height: 12),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: green,
-                    padding: const EdgeInsets.all(16),
-                  ),
-                  onPressed: loading ? null : submit,
-                  child: loading
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : Text(
-                          registering ? 'إنشاء الحساب' : 'دخول',
-                          style: const TextStyle(fontSize: 17),
-                        ),
-                ),
-                TextButton(
-                  onPressed: loading
-                      ? null
-                      : () => setState(() => registering = !registering),
-                  child: Text(
-                    registering
-                        ? 'لديك حساب؟ تسجيل الدخول'
-                        : 'ليس لديك حساب؟ أنشئ حسابًا جديدًا',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class DriverPage extends StatelessWidget {
-  const DriverPage({super.key});
-
-  Future<void> signOut(BuildContext context) async {
-    await supabase.auth.signOut();
-    if (!context.mounted) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const AuthPage()),
-      (_) => false,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('وصلني - السائق'),
-        backgroundColor: green,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            onPressed: () => signOut(context),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: FutureBuilder(
-        future: supabase
-            .from('drivers')
-            .select('approval_status')
-            .eq('id', supabase.auth.currentUser!.id)
-            .maybeSingle(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return const Center(child: Text('تعذر تحميل بيانات السائق.'));
-          }
-
-          final status = snapshot.data?['approval_status'];
-
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.electric_rickshaw, size: 85, color: green),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'أهلاً بك في وصلني',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 15),
-                  if (status == 'approved')
-                    const Text(
-                      'تم قبول حسابك. سيتم تفعيل استقبال الرحلات في المرحلة التالية.',
-                      textAlign: TextAlign.center,
-                    )
-                  else if (status == 'rejected')
-                    const Text(
-                      'تم رفض طلب التسجيل. يرجى التواصل مع الإدارة.',
-                      textAlign: TextAlign.center,
-                    )
-                  else
-                    const Text(
-                      'حسابك قيد مراجعة الإدارة. سنخبرك عند الموافقة.',
-                      textAlign: TextAlign.center,
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class CustomerPage extends StatelessWidget {
-  const CustomerPage({super.key});
-
-  Future<void> signOut(BuildContext context) async {
-    await supabase.auth.signOut();
-    if (!context.mounted) return;
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const AuthPage()),
-      (_) => false,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7F6),
-      appBar: AppBar(
-        backgroundColor: green,
-        foregroundColor: Colors.white,
-        title: const Text('وصلني'),
-        centerTitle: true,
-        actions: [
-          IconButton(
-            onPressed: () => signOut(context),
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 30),
-            const Icon(Icons.electric_rickshaw, size: 100, color: green),
-            const SizedBox(height: 15),
-            const Text(
-              'أهلاً بيك في وصلني',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'مشوارك معانا أسهل وأسرع',
-              textAlign: TextAlign.center,
-            ),
-            const Spacer(),
-            const Text(
-              'تم تسجيل دخولك بنجاح. سنكمل ربط طلب الرحلات في المرحلة التالية.',
-              textAlign: TextAlign.center,
-            ),
-            const Spacer(),
-          ],
-        ),
-      ),
-    );
-  }
+class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
+class _DriverState extends State<Driver>{
+ String approval='pending';bool checking=true;
+ Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
+ @override void initState(){super.initState();refresh();}
+ Future<void> refresh()async{try{final d=await db.from('drivers').select('approval_status').eq('id',db.auth.currentUser!.id).maybeSingle();if(mounted)setState((){approval=d?['approval_status']??'pending';checking=false;});}catch(_){if(mounted)setState(()=>checking=false);}}
+ Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
+ Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
+ Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
+ Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('قبول الرحلة'))])));
+ Widget mine()=>StreamBuilder<List<Map<String,dynamic>>>(stream:db.from('trips').stream(primaryKey:['id']).eq('driver_id',db.auth.currentUser!.id).order('created_at',ascending:false),builder:(c,s){if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لم تقبل أي رحلة بعد'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map((t){final st=t['status'];final next=st=='accepted'?'arrived':st=='arrived'?'in_progress':st=='in_progress'?'completed':null;final label=next=='arrived'?'وصلت للعميل':next=='in_progress'?'بدء الرحلة':next=='completed'?'إنهاء الرحلة':null;return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['pickup_address']+' ← '+t['destination_address'],style:const TextStyle(fontWeight:FontWeight.bold)),Text('الحالة: '+statusText(st)),Text('السعر: '+price(t['fare'])),if(label!=null)FilledButton(onPressed:()=>change(t['id'].toString(),next),child:Text(label))])));}).toList());});
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.pending_actions,size:70,color:green),Text(approval=='rejected'?'تم رفض الحساب. تواصل مع الإدارة.':'حسابك قيد مراجعة الإدارة. ستظهر الرحلات بعد الاعتماد.',textAlign:TextAlign.center),OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
 }
