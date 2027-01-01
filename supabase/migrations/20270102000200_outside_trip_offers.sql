@@ -1,6 +1,9 @@
 -- Outside-city driver offers: customer approval is required before assignment.
 begin;
 
+create unique index if not exists trip_offers_trip_driver_unique
+  on public.trip_offers (trip_id, driver_id);
+
 create or replace function public.create_wasalny_outside_trip(
   p_pickup_address text,
   p_destination_address text
@@ -63,7 +66,9 @@ begin
 
   insert into public.trip_offers (trip_id, driver_id, proposed_fare, status)
   values (p_trip_id, v_user_id, round(p_proposed_fare, 2), 'pending')
-  on conflict do nothing
+  on conflict (trip_id, driver_id) do update
+    set proposed_fare = excluded.proposed_fare,
+        status = 'pending', updated_at = now()
   returning id into v_offer_id;
 
   if v_offer_id is null then
