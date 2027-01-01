@@ -57,9 +57,17 @@ jobs:
       - name: Build APK
         env:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         run: |
+          if [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Missing GitHub Actions secret: SUPABASE_ANON_KEY"
+            exit 1
+          fi
+          SUPABASE_URL="${SUPABASE_URL:-https://jtinryxmrknwryvooyyz.supabase.co}"
+          case "$SUPABASE_URL" in https://*) ;; *) echo "SUPABASE_URL must use HTTPS"; exit 1 ;; esac
           flutter build apk --release \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
