@@ -151,6 +151,7 @@ class _AuthPageState extends State<AuthPage> {
                     const SizedBox(height: 12),
                     Text('بياناتك محمية، وصلاحيات العميل والسائق تُراجع من الخادم.',
                       textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                    const NetworkDiagnosticsButton(),
                   ],
                 ),
               ),
