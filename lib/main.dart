@@ -75,8 +75,6 @@ class _CustomerState extends State<Customer>{
  setState(()=>busy=true);
  try{
  if(type=='city'){
- final cfg=await db.from('app_settings').select('kilometer_price').eq('id',1).single();
- if((cfg['kilometer_price'] as num)<=0)throw Exception('الإدارة لم تحدد سعر الكيلومتر بعد');
  await db.rpc('create_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});
  }else{await db.rpc('create_outside_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});}
  if(!mounted)return;from.clear();to.clear();km.clear();Navigator.pop(context);msg(context,type=='city'?'تم إرسال طلب الرحلة':'تم نشر الرحلة لاستقبال عروض السائقين');
@@ -87,9 +85,9 @@ class _CustomerState extends State<Customer>{
  TextField(controller:from,decoration:const InputDecoration(labelText:'مكان الانطلاق')),const SizedBox(height:10),
  TextField(controller:to,decoration:const InputDecoration(labelText:'الوجهة')),const SizedBox(height:10),
  TextField(controller:km,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'المسافة بالكيلومتر')),const SizedBox(height:12),
- FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('رحلة داخل المدينة')),
+ FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('رحلة داخل المدينة - 15 جنيه ثابت')),
  OutlinedButton(onPressed:busy?null:()=>create('outside'),child:const Text('رحلة خارج المدينة')),
- const Text('في الرحلات خارج المدينة، السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
+ const Text('داخل المدينة: 15 جنيهًا للرحلة. خارج المدينة: السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
  ]))));
  Future<void> acceptOffer(String id)async{try{await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
  Widget trip(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
