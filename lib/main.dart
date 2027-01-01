@@ -2,7 +2,12 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-const supabaseUrl = 'https://jtinryxmrknwryvooyyz.supabase.co';
+// Optional alternate Supabase-compatible HTTPS endpoint. Configure only after
+// deploying and verifying a trusted proxy or Supabase custom domain.
+const supabaseUrl = String.fromEnvironment(
+  'SUPABASE_URL',
+  defaultValue: 'https://jtinryxmrknwryvooyyz.supabase.co',
+);
 
 // يمرر مفتاح Supabase العام وقت تشغيل التطبيق.
 const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
