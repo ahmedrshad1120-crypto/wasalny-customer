@@ -22,7 +22,7 @@ class TripRepository {
   Future<List<Map<String, dynamic>>> loadAvailableTrips() async {
     final rows = await _client.from('trips').select(
       'id, pickup_address, destination_address, distance_km, fare, status, trip_type, created_at',
-    ).isFilter('driver_id', null).eq('status', 'requested')
+    ).isFilter('driver_id', null).eq('status', 'requested').eq('trip_type', 'city')
       .order('created_at', ascending: false).limit(30);
     return List<Map<String, dynamic>>.from(rows);
   }
