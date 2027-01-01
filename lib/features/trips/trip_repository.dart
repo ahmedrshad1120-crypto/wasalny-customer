@@ -27,6 +27,19 @@ class TripRepository {
     return List<Map<String, dynamic>>.from(rows);
   }
 
+  Future<String> createCityTrip({
+    required String pickupAddress,
+    required String destinationAddress,
+    required double distanceKm,
+  }) async {
+    final result = await _client.rpc('create_wasalny_trip', params: {
+      'p_pickup_address': pickupAddress,
+      'p_destination_address': destinationAddress,
+      'p_distance_km': distanceKm,
+    });
+    return result as String;
+  }
+
   Future<void> acceptTrip(String tripId) async {
     await _client.rpc('accept_wasalny_trip', params: {'p_trip_id': tripId});
   }
