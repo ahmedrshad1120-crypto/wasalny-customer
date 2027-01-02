@@ -225,7 +225,7 @@ class _DriverState extends State<Driver>{
    final hasDocs=d?['national_id_front_path']!=null&&d?['national_id_back_path']!=null&&d?['profile_photo_path']!=null;
    final status=d?['approval_status']??'pending';
    final next=status=='approved'&&!hasDocs?'pending':status;
-   setState(()=>{approval=next,checking=false});
+   setState((){approval=next;checking=false;});
    if(next=='approved')_startLocationTracking();
    else{await locationSubscription?.cancel();locationSubscription=null;}
   }catch(_){if(mounted)setState(()=>checking=false);}
