@@ -74,6 +74,8 @@ jobs:
               "android.permission.ACCESS_FINE_LOCATION",
               "android.permission.FOREGROUND_SERVICE",
               "android.permission.FOREGROUND_SERVICE_LOCATION",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.WAKE_LOCK",
               "android.permission.ACCESS_BACKGROUND_LOCATION",
           ]
           existing = {node.get(android_name) for node in root.findall("uses-permission")}
