@@ -142,5 +142,84 @@ class _DriverState extends State<Driver>{
        )));
      }).toList());
    });
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.pending_actions,size:70,color:green),Text(approval=='rejected'?'تم رفض الحساب. تواصل مع الإدارة.':'حسابك قيد مراجعة الإدارة. ستظهر الرحلات بعد الاعتماد.',textAlign:TextAlign.center),OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.pending_actions,size:70,color:green),Text(approval=='rejected'?'تم رفض الحساب. تواصل مع الإدارة.':'حسابك قيد مراجعة الإدارة. ستظهر الرحلات بعد الاعتماد.',textAlign:TextAlign.center),OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
+}
+
+
+class DriverWalletPage extends StatelessWidget {
+  const DriverWalletPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final userId = db.auth.currentUser!.id;
+    return Scaffold(
+      appBar: AppBar(title: const Text('محفظتي'), backgroundColor: green, foregroundColor: Colors.white),
+      body: StreamBuilder<List<Map<String, dynamic>>>(
+        stream: db.from('wallets').stream(primaryKey: ['user_id']).eq('user_id', userId),
+        builder: (context, snapshot) {
+          if (snapshot.hasError) return const Center(child: Text('تعذر تحميل المحفظة.'));
+          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final rows = snapshot.data!;
+          final wallet = rows.isEmpty ? null : rows.first;
+          final balance = (wallet?['balance'] as num?)?.toDouble() ?? 0;
+          final reserved = (wallet?['reserved_balance'] as num?)?.toDouble() ?? 0;
+          final availableBalance = balance - reserved;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('الرصيد الإجمالي'),
+                  const SizedBox(height: 8),
+                  Text(balance.toStringAsFixed(2) + ' جنيه',
+                    style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: green)),
+                  const Divider(height: 28),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    const Text('المتاح للاستخدام'),
+                    Text(availableBalance.toStringAsFixed(2) + ' جنيه'),
+                  ]),
+                  const SizedBox(height: 8),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    const Text('محجوز لرحلات مقبولة'),
+                    Text(reserved.toStringAsFixed(2) + ' جنيه'),
+                  ]),
+                ]),
+              )),
+              const Card(child: Padding(
+                padding: EdgeInsets.all(14),
+                child: Text('تُحجز عمولة الرحلة عند قبولها وتُخصم بعد اكتمالها. إذا لم يكفِ الرصيد المتاح فلن تتمكن من قبول رحلة جديدة. لشحن المحفظة حاليًا تواصل مع الإدارة لإضافة الرصيد.'),
+              )),
+              const SizedBox(height: 18),
+              const Text('سجل العمليات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              StreamBuilder<List<Map<String, dynamic>>>(
+                stream: db.from('wallet_transactions').stream(primaryKey: ['id'])
+                  .eq('user_id', userId).order('created_at', ascending: false),
+                builder: (context, txSnapshot) {
+                  if (txSnapshot.hasError) return const Text('تعذر تحميل سجل العمليات.');
+                  if (!txSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  final txs = txSnapshot.data!;
+                  if (txs.isEmpty) return const Card(child: Padding(
+                    padding: EdgeInsets.all(16), child: Text('لا توجد عمليات مالية حتى الآن.')));
+                  return Column(children: txs.map((tx) {
+                    final credit = tx['transaction_type'] == 'credit';
+                    final amount = (tx['amount'] as num).toDouble();
+                    return Card(child: ListTile(
+                      leading: Icon(credit ? Icons.add_circle : Icons.remove_circle,
+                        color: credit ? Colors.green : Colors.red),
+                      title: Text(credit ? 'شحن المحفظة' : 'عمولة رحلة'),
+                      subtitle: Text(tx['description']?.toString() ?? ''),
+                      trailing: Text((credit ? '+' : '-') + amount.toStringAsFixed(2) + ' ج',
+                        style: TextStyle(fontWeight: FontWeight.bold,
+                          color: credit ? Colors.green : Colors.red)),
+                    ));
+                  }).toList());
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
