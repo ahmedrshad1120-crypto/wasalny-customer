@@ -91,6 +91,39 @@ class _CustomerState extends State<Customer>{
  const Text('داخل المدينة: 15 جنيهًا للرحلة. خارج المدينة: السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
  ]))));
  Future<void> acceptOffer(String id)async{try{await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
+ Future<Map<String,dynamic>?> driverDetails(String tripId)async{
+   final result=await db.rpc('get_trip_driver_public_details',params:{'p_trip_id':tripId});
+   if(result is List && result.isNotEmpty)return Map<String,dynamic>.from(result.first as Map);
+   return null;
+ }
+ Widget assignedDriver(String tripId)=>FutureBuilder<Map<String,dynamic>?>(
+   future:driverDetails(tripId),
+   builder:(c,s){
+     if(s.connectionState==ConnectionState.waiting)return const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator());
+     if(s.hasError||!s.hasData||s.data==null)return const Text('بيانات السائق غير متاحة حاليًا');
+     final d=s.data!;
+     final path=d['profile_photo_path']?.toString();
+     final photoUrl=path==null||path.isEmpty?null:db.storage.from('driver-avatars').getPublicUrl(path);
+     return Container(
+       margin:const EdgeInsets.only(top:12),
+       padding:const EdgeInsets.all(12),
+       decoration:BoxDecoration(color:green.withValues(alpha:.08),borderRadius:BorderRadius.circular(12)),
+       child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+         ClipOval(
+           child:photoUrl==null
+             ?Container(width:58,height:58,color:Colors.black12,child:const Icon(Icons.person,size:34))
+             :Image.network(photoUrl,width:58,height:58,fit:BoxFit.cover,errorBuilder:(c,e,s)=>Container(width:58,height:58,color:Colors.black12,child:const Icon(Icons.person,size:34))),
+         ),
+         const SizedBox(width:12),
+         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+           Text(d['driver_name']?.toString().isNotEmpty==true?d['driver_name'].toString():'السائق',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+           if((d['driver_phone']??'').toString().isNotEmpty)Text('الهاتف: ${d['driver_phone']}'),
+           Text('المركبة: ${d['vehicle_type']??'—'}'),
+           Text('رقم المركبة: ${d['vehicle_number']??'—'}',style:const TextStyle(fontWeight:FontWeight.w600)),
+         ])),
+       ]),
+     );
+   });
  Widget trip(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
  Row(children:[Expanded(child:Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),Chip(label:Text(statusText(t['status'])))]),
  Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),Text('السعر: '+price(t['fare']),style:const TextStyle(color:green,fontWeight:FontWeight.bold)),
@@ -109,6 +142,7 @@ class _CustomerState extends State<Customer>{
        )).toList());
      }),
  if(t['status']=='requested')TextButton(onPressed:()async{try{await db.rpc('cancel_wasalny_trip',params:{'p_trip_id':t['id']});}catch(e){if(mounted)msg(context,e.toString());}},child:const Text('إلغاء الرحلة'))
+ if(t['driver_id']!=null)assignedDriver(t['id'].toString())
  ])));
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
 }
