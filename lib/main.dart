@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -223,9 +224,32 @@ class _CustomerState extends State<Customer>{
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
 class _DriverState extends State<Driver>{
  String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;Timer? presenceHeartbeat;
+ final AudioPlayer alertPlayer=AudioPlayer();
+ bool alertSoundEnabled=true;String? alertSoundUrl;bool _initialAvailableLoaded=false;
+ final Set<String> _knownAvailableTripIds=<String>{};
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
- @override void initState(){super.initState();refresh();}
- @override void dispose(){locationSubscription?.cancel();presenceHeartbeat?.cancel();super.dispose();}
+ @override void initState(){super.initState();loadAlertSettings();refresh();}
+ @override void dispose(){locationSubscription?.cancel();presenceHeartbeat?.cancel();alertPlayer.dispose();super.dispose();}
+ Future<void> loadAlertSettings()async{
+  try{
+   final row=await db.from('app_settings').select('trip_alert_sound_path,trip_alert_sound_enabled').eq('id',1).maybeSingle();
+   if(row==null)return;
+   final path=row['trip_alert_sound_path']?.toString();
+   if(!mounted)return;
+   setState((){alertSoundEnabled=row['trip_alert_sound_enabled']==true;alertSoundUrl=path==null||path.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(path);});
+  }catch(_){}
+ }
+ void _processAvailableTrips(List<Map<String,dynamic>> rows){
+  final ids=rows.map((r)=>r['id'].toString()).toSet();
+  if(!_initialAvailableLoaded){_knownAvailableTripIds.addAll(ids);_initialAvailableLoaded=true;return;}
+  final hasNew=ids.any((id)=>!_knownAvailableTripIds.contains(id));
+  _knownAvailableTripIds.addAll(ids);
+  if(hasNew&&alertSoundEnabled&&alertSoundUrl!=null){_playTripAlert();}
+ }
+ Future<void> _playTripAlert()async{
+  final url=alertSoundUrl;if(!alertSoundEnabled||url==null||url.isEmpty)return;
+  try{await alertPlayer.stop();await alertPlayer.play(UrlSource(url),volume:1.0);}catch(_){}
+ }
  Future<void> _publishLocation(Position position)async{
   final userId=db.auth.currentUser?.id;
   if(userId==null)return;
@@ -326,7 +350,7 @@ class _DriverState extends State<Driver>{
  const SizedBox(height:14),
  FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverVerificationPage())).then((_)=>refresh()),icon:const Icon(Icons.verified_user),label:const Text('استكمال توثيق الحساب')),
  OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))
-]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
+]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasData)_processAvailableTrips(s.data!);if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
 }
 
 
