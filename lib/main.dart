@@ -85,15 +85,55 @@ String price(dynamic v)=>v==null?'بانتظار عرض السعر':(v as num).t
 class Customer extends StatefulWidget{const Customer({super.key});@override State<Customer> createState()=>_CustomerState();}
 class _CustomerState extends State<Customer>{
  final from=TextEditingController(),to=TextEditingController();bool busy=false,locating=false;double? pickupLat,pickupLng;Timer? searchTimer;
+ final AudioPlayer _eventPlayer=AudioPlayer();
+ StreamSubscription<List<Map<String,dynamic>>>? _paymentSubscription;
+ final Map<String,String> _knownTripStatuses=<String,String>{};
+ final Map<String,String> _knownPaymentStatuses=<String,String>{};
+ bool _initialPaymentsLoaded=false;
+ String? _acceptedSoundUrl,_paidSoundUrl;
+ bool _acceptedSoundEnabled=true,_paidSoundEnabled=true;
  Stream<List<Map<String,dynamic>>> get feed=>db.from('trips').stream(primaryKey:['id']).eq('customer_id',db.auth.currentUser!.id).order('created_at',ascending:false);
- @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());}
+ @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());_loadCustomerSounds();_watchPayments();}
+ Future<void> _loadCustomerSounds()async{
+  try{
+   final row=await db.from('app_settings').select('trip_accepted_sound_path,trip_accepted_sound_enabled,fare_paid_sound_path,fare_paid_sound_enabled').eq('id',1).maybeSingle();
+   if(row==null||!mounted)return;
+   final accepted=row['trip_accepted_sound_path']?.toString();
+   final paid=row['fare_paid_sound_path']?.toString();
+   setState((){
+    _acceptedSoundEnabled=row['trip_accepted_sound_enabled']!=false;
+    _paidSoundEnabled=row['fare_paid_sound_enabled']!=false;
+    _acceptedSoundUrl=accepted==null||accepted.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(accepted);
+    _paidSoundUrl=paid==null||paid.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(paid);
+   });
+  }catch(_){}
+ }
+ Future<void> _playCustomerSound(String? url,bool enabled)async{
+  if(!enabled||url==null||url.isEmpty)return;
+  try{await _eventPlayer.stop();await _eventPlayer.play(UrlSource(url),volume:1.0);}catch(_){}
+ }
+ void _watchPayments(){
+  _paymentSubscription=db.from('payments').stream(primaryKey:['id'])
+   .eq('customer_id',db.auth.currentUser!.id).listen((rows){
+    if(!_initialPaymentsLoaded){
+     for(final row in rows){_knownPaymentStatuses[row['id'].toString()]=row['status'].toString();}
+     _initialPaymentsLoaded=true;return;
+    }
+    for(final row in rows){
+     final id=row['id'].toString(),status=row['status'].toString();
+     final previous=_knownPaymentStatuses[id];
+     if(previous!=null&&previous!='paid'&&status=='paid')_playCustomerSound(_paidSoundUrl,_paidSoundEnabled);
+     _knownPaymentStatuses[id]=status;
+    }
+   },onError:(_){});
+ }
  Future<void> advanceSearches()async{
   try{
    final rows=await db.from('trips').select('id').eq('customer_id',db.auth.currentUser!.id).eq('status','requested').eq('trip_type','city');
    for(final row in rows){await db.rpc('advance_wasalny_trip_search',params:{'p_trip_id':row['id']});}
   }catch(_){}
  }
- @override void dispose(){searchTimer?.cancel();from.dispose();to.dispose();super.dispose();}
+ @override void dispose(){searchTimer?.cancel();_paymentSubscription?.cancel();_eventPlayer.dispose();from.dispose();to.dispose();super.dispose();}
  Future<void> choosePickupGps()async{
  setState(()=>locating=true);
  try{
@@ -164,10 +204,20 @@ class _CustomerState extends State<Customer>{
        padding:const EdgeInsets.all(12),
        decoration:BoxDecoration(color:green.withOpacity(.08),borderRadius:BorderRadius.circular(12)),
        child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
-         ClipOval(
-           child:photoUrl==null
-             ?Container(width:58,height:58,color:Colors.black12,child:const Icon(Icons.person,size:34))
-             :Image.network(photoUrl,width:58,height:58,fit:BoxFit.cover,errorBuilder:(c,e,s)=>Container(width:58,height:58,color:Colors.black12,child:const Icon(Icons.person,size:34))),
+         GestureDetector(
+           onTap:photoUrl==null?null:()=>showDialog<void>(context:context,builder:(dialogContext)=>Dialog(
+             backgroundColor:Colors.black,
+             insetPadding:const EdgeInsets.all(16),
+             child:Stack(children:[
+               InteractiveViewer(child:Image.network(photoUrl,fit:BoxFit.contain,width:double.infinity,errorBuilder:(c,e,s)=>const SizedBox(height:220,child:Center(child:Icon(Icons.broken_image,color:Colors.white,size:48))))),
+               Positioned(top:4,left:4,child:IconButton(onPressed:()=>Navigator.pop(dialogContext),icon:const Icon(Icons.close,color:Colors.white))),
+             ]),
+           )),
+           child:ClipOval(
+             child:photoUrl==null
+               ?Container(width:58,height:58,color:Colors.black12,child:const Icon(Icons.person,size:34))
+               :Image.network(photoUrl,width:58,height:58,fit:BoxFit.cover,errorBuilder:(c,e,s)=>Container(width:58,height:58,color:Colors.black12,child:const Icon(Icons.person,size:34))),
+           ),
          ),
          const SizedBox(width:12),
          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -228,7 +278,7 @@ class _CustomerState extends State<Customer>{
  if(t['driver_id']!=null)assignedDriver(t['id'].toString()),
  if(t['driver_id']!=null&&['accepted','arrived','in_progress'].contains(t['status']))liveMap(t)
  ])));
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:appBrandColor,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:appBrandColor,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());for(final row in s.data!){final id=row['id'].toString(),status=row['status'].toString();final previous=_knownTripStatuses[id];if(previous!=null&&previous!='accepted'&&status=='accepted')_playCustomerSound(_acceptedSoundUrl,_acceptedSoundEnabled);_knownTripStatuses[id]=status;}if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
 }
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
@@ -244,11 +294,11 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);locationSubscription?.cancel();presenceHeartbeat?.cancel();alertSettingsTimer?.cancel();alertPlayer.dispose();super.dispose();}
  Future<void> loadAlertSettings()async{
   try{
-   final row=await db.from('app_settings').select('trip_alert_sound_path,trip_alert_sound_enabled').eq('id',1).maybeSingle();
+   final row=await db.from('app_settings').select('trip_request_sound_path,trip_request_sound_enabled').eq('id',1).maybeSingle();
    if(row==null)return;
-   final path=row['trip_alert_sound_path']?.toString();
+   final path=row['trip_request_sound_path']?.toString();
    if(!mounted)return;
-   setState((){alertSoundEnabled=row['trip_alert_sound_enabled']==true;alertSoundUrl=path==null||path.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(path);});
+   setState((){alertSoundEnabled=row['trip_request_sound_enabled']!=false;alertSoundUrl=path==null||path.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(path);});
   }catch(_){}
  }
  void _processAvailableTrips(List<Map<String,dynamic>> rows){
