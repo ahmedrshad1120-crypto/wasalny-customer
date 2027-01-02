@@ -35,6 +35,41 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --org com.wasalny .
 
+      - name: Configure Firebase Cloud Messaging
+        id: firebase
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Firebase config not yet added; building app with push registration disabled."
+            exit 0
+          fi
+          mkdir -p android/app
+          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          python3 - <<'PY'
+          from pathlib import Path
+
+          settings_candidates = [Path("android/settings.gradle.kts"), Path("android/settings.gradle")]
+          app_candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          settings = next((p for p in settings_candidates if p.exists()), None)
+          app = next((p for p in app_candidates if p.exists()), None)
+          if settings is None or app is None:
+              raise SystemExit("Could not locate generated Android Gradle files")
+          settings_text = settings.read_text()
+          plugin_line = '    id("com.google.gms.google-services") version "4.4.2" apply false'
+          if "com.google.gms.google-services" not in settings_text:
+              settings_text = settings_text.replace("plugins {", "plugins {\n" + plugin_line, 1)
+              settings.write_text(settings_text)
+          app_text = app.read_text()
+          apply_line = '    id("com.google.gms.google-services")'
+          if "com.google.gms.google-services" not in app_text:
+              app_text = app_text.replace("plugins {", "plugins {\n" + apply_line, 1)
+              app.write_text(app_text)
+          print("Firebase Android Gradle plugin configured.")
+          PY
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       - name: Work around Android Lint release-analysis crash
         run: |
           python3 - <<'PY'
@@ -106,7 +141,8 @@ jobs:
           case "$SUPABASE_URL" in https://*) ;; *) echo "SUPABASE_URL must use HTTPS"; exit 1 ;; esac
           flutter build apk --release \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL"
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=FIREBASE_PUSH_ENABLED=${{ steps.firebase.outputs.enabled }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
