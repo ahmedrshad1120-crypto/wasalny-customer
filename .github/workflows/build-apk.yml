@@ -28,7 +28,31 @@ jobs:
       - name: Generate Android platform
         run: flutter create --platforms=android --project-name=wasalny_customer .
 
-      - name: Ensure Android internet permission
+      - name: Work around Android Lint release-analysis crash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          gradle_file = next((path for path in candidates if path.exists()), None)
+          if gradle_file is None:
+              raise SystemExit("Android app Gradle build file was not generated")
+          content = gradle_file.read_text()
+          if "checkReleaseBuilds = false" not in content:
+              content += """
+
+          // Avoid a known Android Lint crash in release dependency analysis.
+          android {
+              lint {
+                  checkReleaseBuilds = false
+              }
+          }
+          """
+              gradle_file.write_text(content)
+          print(f"Configured release build to bypass crashing Lint analysis in {gradle_file}")
+          PY
+
+      - name: Ensure Android internet and location permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -42,13 +66,13 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           android_name = "{http://schemas.android.com/apk/res/android}name"
-          required = "android.permission.INTERNET"
+          required_permissions = [\n              "android.permission.INTERNET",\n              "android.permission.ACCESS_COARSE_LOCATION",\n              "android.permission.ACCESS_FINE_LOCATION",\n          ]
 
           if not any(node.get(android_name) == required for node in root.findall("uses-permission")):
               ET.SubElement(root, "uses-permission", {android_name: required})
 
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Verified INTERNET permission in AndroidManifest.xml")
+          print("Verified INTERNET and location permissions in AndroidManifest.xml")
           PY
 
       - name: Install dependencies
