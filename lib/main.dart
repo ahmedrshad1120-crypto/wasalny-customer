@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -67,23 +71,56 @@ String price(dynamic v)=>v==null?'بانتظار عرض السعر':(v as num).t
 
 class Customer extends StatefulWidget{const Customer({super.key});@override State<Customer> createState()=>_CustomerState();}
 class _CustomerState extends State<Customer>{
- final from=TextEditingController(),to=TextEditingController(),km=TextEditingController();bool busy=false;
+ final from=TextEditingController(),to=TextEditingController(),km=TextEditingController();bool busy=false,locating=false;double? pickupLat,pickupLng;
  Stream<List<Map<String,dynamic>>> get feed=>db.from('trips').stream(primaryKey:['id']).eq('customer_id',db.auth.currentUser!.id).order('created_at',ascending:false);
  @override void dispose(){from.dispose();to.dispose();km.dispose();super.dispose();}
+ Future<void> choosePickupGps()async{
+ setState(()=>locating=true);
+ try{
+  if(!await Geolocator.isLocationServiceEnabled())throw Exception('فعّل خدمة الموقع GPS في الهاتف');
+  var permission=await Geolocator.checkPermission();
+  if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+  if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('اسمح للتطبيق بالوصول إلى موقعك من إعدادات الهاتف');
+  final pos=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));
+  if(!mounted)return;
+  setState((){pickupLat=pos.latitude;pickupLng=pos.longitude;});
+  from.text='موقعي الحالي';
+  msg(context,'تم تحديد موقع الانطلاق من GPS');
+ }catch(e){if(mounted)msg(context,'تعذر تحديد الموقع: '+e.toString());}
+ finally{if(mounted)setState(()=>locating=false);}
+ }
  Future<void> create(String type)async{
  final distance=double.tryParse(km.text.replaceAll(',','.'));
  if(from.text.trim().isEmpty||to.text.trim().isEmpty||distance==null||distance<=0){msg(context,'أدخل العنوانين والمسافة الصحيحة بالكيلومتر');return;}
  setState(()=>busy=true);
  try{
- if(type=='city'){
- await db.rpc('create_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});
- }else{await db.rpc('create_outside_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});}
- if(!mounted)return;from.clear();to.clear();km.clear();Navigator.pop(context);msg(context,type=='city'?'تم إرسال طلب الرحلة':'تم نشر الرحلة لاستقبال عروض السائقين');
- }catch(e){if(mounted)msg(context,'تعذر إنشاء الرحلة: '+e.toString());}finally{if(mounted)setState(()=>busy=false);}
+  dynamic tripId;
+  if(type=='city'){
+   tripId=await db.rpc('create_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});
+  }else{
+   tripId=await db.rpc('create_outside_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':distance});
+  }
+  String? locationWarning;
+  if(pickupLat!=null&&pickupLng!=null){
+   try{await db.rpc('set_wasalny_trip_pickup_location',params:{'p_trip_id':tripId.toString(),'p_latitude':pickupLat,'p_longitude':pickupLng});}
+   catch(e){locationWarning='تم إنشاء الرحلة لكن تعذر حفظ إحداثيات GPS: $e';}
+  }
+  if(!mounted)return;
+  from.clear();to.clear();km.clear();pickupLat=null;pickupLng=null;
+  Navigator.pop(context);
+  msg(context,locationWarning??(type=='city'?'تم إرسال طلب الرحلة':'تم نشر الرحلة لاستقبال عروض السائقين'));
+ }catch(e){if(mounted)msg(context,'تعذر إنشاء الرحلة: '+e.toString());}
+ finally{if(mounted)setState(()=>busy=false);}
  }
  void newTrip()=>showModalBottomSheet(context:context,isScrollControlled:true,useSafeArea:true,builder:(ctx)=>Padding(padding:EdgeInsets.fromLTRB(18,20,18,MediaQuery.of(ctx).viewInsets.bottom+18),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
  const Text('طلب رحلة',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),const SizedBox(height:14),
- TextField(controller:from,decoration:const InputDecoration(labelText:'مكان الانطلاق')),const SizedBox(height:10),
+ Row(children:[
+  Expanded(child:TextField(controller:from,onChanged:(v){if(pickupLat!=null)setState((){pickupLat=null;pickupLng=null;});},decoration:const InputDecoration(labelText:'مكان الانطلاق أو علامة مميزة'))),
+  const SizedBox(width:8),
+  IconButton(tooltip:'تحديد موقعي الحالي',onPressed:locating?null:choosePickupGps,icon:locating?const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.my_location,color:green,size:28))
+ ]),
+ if(pickupLat!=null&&pickupLng!=null)const Text('تم تحديد موقع الانطلاق عبر GPS',style:TextStyle(color:green,fontSize:12)),
+ const SizedBox(height:10),
  TextField(controller:to,decoration:const InputDecoration(labelText:'الوجهة')),const SizedBox(height:10),
  TextField(controller:km,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'المسافة بالكيلومتر')),const SizedBox(height:12),
  FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('رحلة داخل المدينة - 15 جنيه ثابت')),
@@ -124,6 +161,33 @@ class _CustomerState extends State<Customer>{
        ]),
      );
    });
+ Widget liveMap(Map<String,dynamic> t){
+  final lat=(t['pickup_lat'] as num?)?.toDouble();
+  final lng=(t['pickup_lng'] as num?)?.toDouble();
+  if(lat==null||lng==null)return const Text('لم يتم حفظ إحداثيات نقطة الانطلاق لهذه الرحلة');
+  return StreamBuilder<List<Map<String,dynamic>>>(
+   stream:db.from('trip_driver_locations').stream(primaryKey:['trip_id']).eq('trip_id',t['id']),
+   builder:(context,snapshot){
+    final markers=<Marker>[
+     Marker(point:LatLng(lat,lng),width:46,height:46,child:const Icon(Icons.person_pin_circle,color:Colors.green,size:42)),
+     if(snapshot.hasData&&snapshot.data!.isNotEmpty)
+      Marker(point:LatLng((snapshot.data!.first['latitude'] as num).toDouble(),(snapshot.data!.first['longitude'] as num).toDouble()),width:46,height:46,child:const Icon(Icons.electric_rickshaw,color:Colors.red,size:38)),
+    ];
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     const SizedBox(height:10),
+     const Text('موقع السائق المباشر',style:TextStyle(fontWeight:FontWeight.bold)),
+     SizedBox(height:220,child:ClipRRect(borderRadius:BorderRadius.circular(12),child:FlutterMap(
+      options:MapOptions(initialCenter:LatLng(lat,lng),initialZoom:14),
+      children:[
+       TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.wasalny.customer'),
+       MarkerLayer(markers:markers),
+      ],
+     ))),
+     const Align(alignment:Alignment.centerRight,child:Text('© OpenStreetMap contributors',style:TextStyle(fontSize:10,color:Colors.black54))),
+     if(!snapshot.hasData||snapshot.data!.isEmpty)const Text('في انتظار أول تحديث لموقع السائق...')
+    ]);
+   });
+ }
  Widget trip(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
  Row(children:[Expanded(child:Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),Chip(label:Text(statusText(t['status'])))]),
  Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),Text('السعر: '+price(t['fare']),style:const TextStyle(color:green,fontWeight:FontWeight.bold)),
@@ -142,17 +206,57 @@ class _CustomerState extends State<Customer>{
        )).toList());
      }),
  if(t['status']=='requested')TextButton(onPressed:()async{try{await db.rpc('cancel_wasalny_trip',params:{'p_trip_id':t['id']});}catch(e){if(mounted)msg(context,e.toString());}},child:const Text('إلغاء الرحلة')),
- if(t['driver_id']!=null)assignedDriver(t['id'].toString())
+ if(t['driver_id']!=null)assignedDriver(t['id'].toString()),
+ if(t['driver_id']!=null&&['accepted','arrived','in_progress'].contains(t['status']))liveMap(t)
  ])));
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
 }
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
 class _DriverState extends State<Driver>{
- String approval='pending';bool checking=true;
+ String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
  @override void initState(){super.initState();refresh();}
- Future<void> refresh()async{try{final d=await db.from('drivers').select('approval_status,national_id_front_path,national_id_back_path,profile_photo_path').eq('id',db.auth.currentUser!.id).maybeSingle();if(mounted)setState((){final hasDocs=d?['national_id_front_path']!=null&&d?['national_id_back_path']!=null&&d?['profile_photo_path']!=null;final status=d?['approval_status']??'pending';approval=status=='approved'&&!hasDocs?'pending':status;checking=false;});}catch(_){if(mounted)setState(()=>checking=false);}}
+ @override void dispose(){locationSubscription?.cancel();super.dispose();}
+ Future<void> refresh()async{
+  try{
+   final d=await db.from('drivers').select('approval_status,national_id_front_path,national_id_back_path,profile_photo_path').eq('id',db.auth.currentUser!.id).maybeSingle();
+   if(!mounted)return;
+   final hasDocs=d?['national_id_front_path']!=null&&d?['national_id_back_path']!=null&&d?['profile_photo_path']!=null;
+   final status=d?['approval_status']??'pending';
+   final next=status=='approved'&&!hasDocs?'pending':status;
+   setState(()=>{approval=next,checking=false});
+   if(next=='approved')_startLocationTracking();
+   else{await locationSubscription?.cancel();locationSubscription=null;}
+  }catch(_){if(mounted)setState(()=>checking=false);}
+ }
+ Future<void> _startLocationTracking()async{
+  if(locationSubscription!=null)return;
+  try{
+   if(!await Geolocator.isLocationServiceEnabled()){if(mounted)msg(context,'فعّل GPS حتى يتمكن العميل من متابعة وصولك');return;}
+   var permission=await Geolocator.checkPermission();
+   if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+   if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)msg(context,'اسمح للتطبيق بالوصول إلى الموقع لتفعيل تتبع الرحلات');return;}
+   locationSubscription=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10)).listen((position)async{
+    try{
+     final userId=db.auth.currentUser?.id;
+     if(userId==null)return;
+     final active=await db.from('trips').select('id').eq('driver_id',userId).inFilter('status',['accepted','arrived','in_progress']).limit(1);
+     if(active is List&&active.isNotEmpty){
+      await db.from('trip_driver_locations').upsert({
+       'trip_id':active.first['id'],
+       'driver_id':userId,
+       'latitude':position.latitude,
+       'longitude':position.longitude,
+       'accuracy_m':position.accuracy,
+       'heading':position.heading,
+       'updated_at':DateTime.now().toUtc().toIso8601String()
+      },onConflict:'trip_id');
+     }
+    }catch(_){}
+   });
+  }catch(e){if(mounted)msg(context,'تعذر تشغيل تتبع الموقع: $e');}
+ }
  Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
