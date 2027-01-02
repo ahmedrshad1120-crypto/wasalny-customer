@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://jtinryxmrknwryvooyyz.supabase.co');
@@ -186,9 +187,18 @@ class DriverWalletPage extends StatelessWidget {
                   ]),
                 ]),
               )),
-              const Card(child: Padding(
-                padding: EdgeInsets.all(14),
-                child: Text('تُحجز عمولة الرحلة عند قبولها وتُخصم بعد اكتمالها. إذا لم يكفِ الرصيد المتاح فلن تتمكن من قبول رحلة جديدة. لشحن المحفظة حاليًا تواصل مع الإدارة لإضافة الرصيد.'),
+              Card(child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Text('تُحجز عمولة الرحلة عند قبولها وتُخصم بعد اكتمالها. إذا لم يكفِ الرصيد المتاح فلن تتمكن من قبول رحلة جديدة.'),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletTopupPage())),
+                    icon: const Icon(Icons.add_card),
+                    label: const Text('شحن المحفظة'),
+                    style: FilledButton.styleFrom(backgroundColor: green),
+                  ),
+                ]),
               )),
               const SizedBox(height: 18),
               const Text('سجل العمليات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
@@ -219,6 +229,154 @@ class DriverWalletPage extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+
+class WalletTopupPage extends StatefulWidget {
+  const WalletTopupPage({super.key});
+  @override
+  State<WalletTopupPage> createState() => _WalletTopupPageState();
+}
+
+class _WalletTopupPageState extends State<WalletTopupPage> {
+  final amount = TextEditingController();
+  final reference = TextEditingController();
+  final picker = ImagePicker();
+  String method = 'vodafone_cash';
+  XFile? proof;
+  Map<String, dynamic>? settings;
+  bool loading = true;
+  bool sending = false;
+
+  @override
+  void initState() { super.initState(); loadSettings(); }
+  @override
+  void dispose() { amount.dispose(); reference.dispose(); super.dispose(); }
+
+  Future<void> loadSettings() async {
+    try {
+      final row = await db.from('wallet_topup_settings')
+          .select('vodafone_cash_number,instapay_address,instructions')
+          .eq('id', true).single();
+      if (mounted) setState(() { settings = row; loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { loading = false; });
+    }
+  }
+
+  Future<void> chooseProof() async {
+    final file = await picker.pickImage(source: ImageSource.gallery, imageQuality: 82, maxWidth: 1600);
+    if (file != null && mounted) setState(() => proof = file);
+  }
+
+  Future<void> submit() async {
+    final value = double.tryParse(amount.text.trim().replaceAll(',', '.'));
+    if (value == null || value <= 0 || value > 100000) { msg(context, 'أدخل مبلغًا صحيحًا.'); return; }
+    if (reference.text.trim().length < 3) { msg(context, 'أدخل الرقم المرجعي للتحويل.'); return; }
+    if (proof == null) { msg(context, 'ارفق صورة إثبات التحويل أولًا.'); return; }
+    setState(() => sending = true);
+    final userId = db.auth.currentUser!.id;
+    final ext = proof!.name.contains('.') ? proof!.name.split('.').last.toLowerCase() : 'jpg';
+    final path = '$userId/${DateTime.now().microsecondsSinceEpoch}.$ext';
+    try {
+      final bytes = await proof!.readAsBytes();
+      await db.storage.from('wallet-topup-proofs').uploadBinary(
+        path, bytes,
+        fileOptions: FileOptions(contentType: proof!.mimeType ?? 'image/jpeg', upsert: false),
+      );
+      try {
+        await db.from('wallet_topup_requests').insert({
+          'user_id': userId,
+          'amount': value,
+          'payment_method': method,
+          'sender_reference': reference.text.trim(),
+          'proof_path': path,
+        });
+      } catch (e) {
+        await db.storage.from('wallet-topup-proofs').remove([path]);
+        rethrow;
+      }
+      if (!mounted) return;
+      amount.clear(); reference.clear();
+      setState(() { proof = null; sending = false; });
+      msg(context, 'تم إرسال طلب الشحن. سيُضاف الرصيد بعد مراجعة الإدارة.');
+    } catch (e) {
+      if (mounted) { setState(() => sending = false); msg(context, 'تعذر إرسال الطلب: $e'); }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final number = method == 'vodafone_cash'
+        ? (settings?['vodafone_cash_number']?.toString() ?? '')
+        : (settings?['instapay_address']?.toString() ?? '');
+    return Scaffold(
+      appBar: AppBar(title: const Text('شحن المحفظة'), backgroundColor: green, foregroundColor: Colors.white),
+      body: loading ? const Center(child: CircularProgressIndicator()) : ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('بيانات التحويل', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                value: method,
+                decoration: const InputDecoration(labelText: 'وسيلة الدفع'),
+                items: const [
+                  DropdownMenuItem(value: 'vodafone_cash', child: Text('فودافون كاش')),
+                  DropdownMenuItem(value: 'instapay', child: Text('إنستا باي')),
+                ],
+                onChanged: sending ? null : (v) => setState(() => method = v ?? 'vodafone_cash'),
+              ),
+              const SizedBox(height: 12),
+              SelectableText(number.isEmpty ? 'لم يضف المدير بيانات هذه الوسيلة بعد.' : number,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: green)),
+              if ((settings?['instructions']?.toString() ?? '').isNotEmpty)
+                Padding(padding: const EdgeInsets.only(top: 10), child: Text(settings!['instructions'].toString())),
+              const SizedBox(height: 8),
+              const Text('حوّل المبلغ إلى البيانات أعلاه، ثم ارفع صورة الإيصال. لا يتم إضافة الرصيد تلقائيًا بمجرد رفع الصورة.'),
+            ],
+          ))),
+          Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'مبلغ الشحن بالجنيه')),
+              const SizedBox(height: 10),
+              TextField(controller: reference, decoration: const InputDecoration(labelText: 'الرقم المرجعي للتحويل')),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(onPressed: sending ? null : chooseProof,
+                icon: const Icon(Icons.image), label: Text(proof == null ? 'اختيار صورة التحويل' : 'تم اختيار: ${proof!.name}')),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: sending ? null : submit,
+                style: FilledButton.styleFrom(backgroundColor: green),
+                child: sending ? const CircularProgressIndicator(color: Colors.white) : const Text('إرسال طلب الشحن')),
+            ],
+          ))),
+          const SizedBox(height: 12),
+          const Text('طلباتي السابقة', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+          StreamBuilder<List<Map<String, dynamic>>>(
+            stream: db.from('wallet_topup_requests').stream(primaryKey: ['id'])
+              .eq('user_id', db.auth.currentUser!.id).order('created_at', ascending: false),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) return const Text('تعذر تحميل طلبات الشحن.');
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              if (snapshot.data!.isEmpty) return const Text('لا توجد طلبات سابقة.');
+              return Column(children: snapshot.data!.map((r) {
+                final status = r['status']?.toString() ?? 'pending';
+                final label = status == 'approved' ? 'تمت الموافقة' : status == 'rejected' ? 'مرفوض' : 'قيد المراجعة';
+                return Card(child: ListTile(
+                  title: Text('${(r['amount'] as num).toStringAsFixed(2)} جنيه — $label'),
+                  subtitle: Text('${r['payment_method'] == 'instapay' ? 'إنستا باي' : 'فودافون كاش'} · ${r['admin_note'] ?? ''}'),
+                ));
+              }).toList());
+            },
+          ),
+        ],
       ),
     );
   }
