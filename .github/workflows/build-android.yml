@@ -42,7 +42,15 @@ jobs:
               raise SystemExit("Android app Gradle build file was not generated")
           content = gradle_file.read_text()
           if "checkReleaseBuilds = false" not in content:
-              content += "\\n\\n// Avoid a known Android Lint crash in the release dependency analysis.\\nandroid {\\n    lint {\\n        checkReleaseBuilds = false\\n    }\\n}\\n"
+              content += """
+          
+          // Avoid a known Android Lint crash in the release dependency analysis.
+          android {
+              lint {
+                  checkReleaseBuilds = false
+              }
+          }
+          """
               gradle_file.write_text(content)
           print(f"Configured release build to bypass crashing Lint analysis in {gradle_file}")
           PY
