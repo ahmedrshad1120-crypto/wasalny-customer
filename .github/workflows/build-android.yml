@@ -37,8 +37,8 @@ jobs:
 
       - name: Install Android SDK 37
         run: |
-          yes | \"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager\" \"platforms;android-37\" \"build-tools;37.0.0\" || true
-          \"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager\" --licenses
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37"
 
       - name: Configure Android compile SDK 37
         run: |
@@ -46,16 +46,16 @@ jobs:
           from pathlib import Path
           import re
 
-          candidates = [Path(\"android/app/build.gradle.kts\"), Path(\"android/app/build.gradle\")]
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
           gradle_file = next((path for path in candidates if path.exists()), None)
           if gradle_file is None:
-              raise SystemExit(\"Android app Gradle build file was not generated\")
+              raise SystemExit("Android app Gradle build file was not generated")
           content = gradle_file.read_text()
-          updated, count = re.subn(r\"compileSdk\\s*(?:=)?\\s*(?:flutter\\.compileSdkVersion|[0-9]+)\", \"compileSdk = 37\", content, count=1)
+          updated, count = re.subn(r"compileSdk\s*(?:=)?\s*(?:flutter\.compileSdkVersion|[0-9]+)", "compileSdk = 37", content, count=1)
           if count != 1:
-              raise SystemExit(\"Could not safely locate compileSdk declaration\")
+              raise SystemExit("Could not safely locate compileSdk declaration")
           gradle_file.write_text(updated)
-          print(f\"Configured {gradle_file} to compile against Android SDK 37\")
+          print(f"Configured {gradle_file} to compile against Android SDK 37")
           PY
 
       - name: Work around Android Lint release-analysis crash
