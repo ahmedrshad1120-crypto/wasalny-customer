@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
@@ -306,7 +307,24 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    var permission=await Geolocator.checkPermission();
    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)msg(context,'اسمح للتطبيق بالوصول إلى الموقع لتفعيل تتبع الرحلات');return;}
-   locationSubscription=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10)).listen(_publishLocation);
+   final LocationSettings trackingSettings = Platform.isAndroid
+       ? AndroidSettings(
+           accuracy: LocationAccuracy.high,
+           distanceFilter: 10,
+           intervalDuration: const Duration(seconds: 15),
+           foregroundNotificationConfig: const ForegroundNotificationConfig(
+             notificationTitle: 'وصلني - تتبع السائق',
+             notificationText: 'يتم تحديث موقعك لاستقبال الرحلات ومشاركة موقعك أثناء الرحلة النشطة.',
+             notificationChannelName: 'تتبع الرحلات',
+             enableWakeLock: true,
+             setOngoing: true,
+           ),
+         )
+       : const LocationSettings(
+           accuracy: LocationAccuracy.high,
+           distanceFilter: 10,
+         );
+   locationSubscription=Geolocator.getPositionStream(locationSettings:trackingSettings).listen(_publishLocation);
    presenceHeartbeat??=Timer.periodic(const Duration(seconds:45),(_)async{
     try{
      final position=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));
