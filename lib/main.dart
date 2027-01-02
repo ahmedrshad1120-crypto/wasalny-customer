@@ -307,6 +307,11 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    var permission=await Geolocator.checkPermission();
    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)msg(context,'اسمح للتطبيق بالوصول إلى الموقع لتفعيل تتبع الرحلات');return;}
+   if(Platform.isAndroid&&permission!=LocationPermission.always){
+    if(mounted)msg(context,'لضمان استمرار ظهورك للسائقين ومشاركة موقعك بعد تصغير التطبيق، افتح إعدادات صلاحية الموقع واختر السماح طوال الوقت.');
+    await Geolocator.openAppSettings();
+    return;
+   }
    final LocationSettings trackingSettings = Platform.isAndroid
        ? AndroidSettings(
            accuracy: LocationAccuracy.high,
