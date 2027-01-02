@@ -265,6 +265,18 @@ class _DriverState extends State<Driver>{
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});if(next=='completed'){await locationSubscription?.cancel();locationSubscription=null;}else{_startLocationTracking();}if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
  Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('قبول الرحلة'))])));
+ Widget pickupMap(Map<String,dynamic> t){
+  final lat=(t['pickup_lat'] as num?)?.toDouble();
+  final lng=(t['pickup_lng'] as num?)?.toDouble();
+  if(lat==null||lng==null)return const Text('لم يحدد العميل موقعه عبر GPS؛ استخدم عنوان الانطلاق المكتوب.');
+  return Padding(padding:const EdgeInsets.only(top:10),child:SizedBox(height:190,child:ClipRRect(borderRadius:BorderRadius.circular(12),child:FlutterMap(
+   options:MapOptions(initialCenter:LatLng(lat,lng),initialZoom:15),
+   children:[
+    TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.wasalny.customer'),
+    MarkerLayer(markers:[Marker(point:LatLng(lat,lng),width:48,height:48,child:const Icon(Icons.location_on,color:Colors.red,size:42))]),
+   ],
+  ))));
+ }
  Widget mine()=>StreamBuilder<List<Map<String,dynamic>>>(
    stream:db.from('trips').stream(primaryKey:['id']).eq('driver_id',db.auth.currentUser!.id).order('created_at',ascending:false),
    builder:(c,s){
@@ -279,6 +291,7 @@ class _DriverState extends State<Driver>{
          children:[
            Text('${t['pickup_address']} ← ${t['destination_address']}',style:const TextStyle(fontWeight:FontWeight.bold)),
            Text('الحالة: '+statusText(st)),
+           if(st=='accepted'||st=='arrived'||st=='in_progress')pickupMap(t),
            Text('السعر: '+price(t['fare'])),
            if(label!=null)FilledButton(onPressed:()=>change(t['id'].toString(),next!),child:Text(label)),
          ],
