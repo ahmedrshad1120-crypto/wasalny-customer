@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: wasalny-android-build
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
