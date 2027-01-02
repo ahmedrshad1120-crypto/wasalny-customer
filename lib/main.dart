@@ -71,9 +71,16 @@ String price(dynamic v)=>v==null?'بانتظار عرض السعر':(v as num).t
 
 class Customer extends StatefulWidget{const Customer({super.key});@override State<Customer> createState()=>_CustomerState();}
 class _CustomerState extends State<Customer>{
- final from=TextEditingController(),to=TextEditingController(),km=TextEditingController();bool busy=false,locating=false;double? pickupLat,pickupLng;
+ final from=TextEditingController(),to=TextEditingController(),km=TextEditingController();bool busy=false,locating=false;double? pickupLat,pickupLng;Timer? searchTimer;
  Stream<List<Map<String,dynamic>>> get feed=>db.from('trips').stream(primaryKey:['id']).eq('customer_id',db.auth.currentUser!.id).order('created_at',ascending:false);
- @override void dispose(){from.dispose();to.dispose();km.dispose();super.dispose();}
+ @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());}
+ Future<void> advanceSearches()async{
+  try{
+   final rows=await db.from('trips').select('id').eq('customer_id',db.auth.currentUser!.id).eq('status','requested').eq('trip_type','city');
+   for(final row in rows){await db.rpc('advance_wasalny_trip_search',params:{'p_trip_id':row['id']});}
+  }catch(_){}
+ }
+ @override void dispose(){searchTimer?.cancel();from.dispose();to.dispose();km.dispose();super.dispose();}
  Future<void> choosePickupGps()async{
  setState(()=>locating=true);
  try{
@@ -191,6 +198,7 @@ class _CustomerState extends State<Customer>{
  Widget trip(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
  Row(children:[Expanded(child:Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),Chip(label:Text(statusText(t['status'])))]),
  Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),Text('السعر: '+price(t['fare']),style:const TextStyle(color:green,fontWeight:FontWeight.bold)),
+ if(t['trip_type']=='city'&&t['status']=='requested'&&t['pickup_lat']!=null&&t['pickup_lng']!=null)Padding(padding:const EdgeInsets.only(top:6),child:Text('نبحث عن سائق في نطاق ${t['search_radius_m']??100} متر${(t['search_radius_m']??100)>=2000?' - وصلنا لأقصى نطاق بحث':''}',style:const TextStyle(color:green,fontWeight:FontWeight.w600))),
  if(t['trip_type']=='outside'&&t['status']=='requested')
    StreamBuilder<List<Map<String,dynamic>>>(
      stream:db.from('trip_offers').stream(primaryKey:['id']).eq('trip_id',t['id']).order('proposed_fare'),
@@ -235,9 +243,7 @@ class _DriverState extends State<Driver>{
   try{
    final userId=db.auth.currentUser?.id;
    if(userId==null)return;
-   final activeTrips=await db.from('trips').select('id').eq('driver_id',userId).inFilter('status',['accepted','arrived','in_progress']).limit(1);
-   if(activeTrips is! List||activeTrips.isEmpty)return;
-   if(!await Geolocator.isLocationServiceEnabled()){if(mounted)msg(context,'فعّل GPS حتى يتمكن العميل من متابعة وصولك');return;}
+   if(!await Geolocator.isLocationServiceEnabled()){if(mounted)msg(context,'فعّل GPS حتى تظهر لك الرحلات القريبة ويتمكن العميل من تتبعك أثناء الرحلة');return;}
    var permission=await Geolocator.checkPermission();
    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)msg(context,'اسمح للتطبيق بالوصول إلى الموقع لتفعيل تتبع الرحلات');return;}
@@ -245,6 +251,13 @@ class _DriverState extends State<Driver>{
     try{
      final userId=db.auth.currentUser?.id;
      if(userId==null)return;
+     await db.from('driver_presence').upsert({
+      'driver_id':userId,
+      'latitude':position.latitude,
+      'longitude':position.longitude,
+      'accuracy_m':position.accuracy,
+      'updated_at':DateTime.now().toUtc().toIso8601String()
+     },onConflict:'driver_id');
      final active=await db.from('trips').select('id').eq('driver_id',userId).inFilter('status',['accepted','arrived','in_progress']).limit(1);
      if(active is List&&active.isNotEmpty){
       await db.from('trip_driver_locations').upsert({
@@ -263,7 +276,7 @@ class _DriverState extends State<Driver>{
  }
  Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
- Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});if(next=='completed'){await locationSubscription?.cancel();locationSubscription=null;}else{_startLocationTracking();}if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
+ Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});_startLocationTracking();if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
  Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),Text('المسافة: '+(t['distance_km']?.toString()??'—')+' كم'),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('قبول الرحلة'))])));
  Widget pickupMap(Map<String,dynamic> t){
   final lat=(t['pickup_lat'] as num?)?.toDouble();
