@@ -107,7 +107,7 @@ class _CustomerState extends State<Customer>{
      return Container(
        margin:const EdgeInsets.only(top:12),
        padding:const EdgeInsets.all(12),
-       decoration:BoxDecoration(color:green.withValues(alpha:.08),borderRadius:BorderRadius.circular(12)),
+       decoration:BoxDecoration(color:green.withOpacity(.08),borderRadius:BorderRadius.circular(12)),
        child:Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
          ClipOval(
            child:photoUrl==null
@@ -141,7 +141,7 @@ class _CustomerState extends State<Customer>{
          trailing:TextButton(onPressed:()=>acceptOffer(o['id'].toString()),child:const Text('قبول')),
        )).toList());
      }),
- if(t['status']=='requested')TextButton(onPressed:()async{try{await db.rpc('cancel_wasalny_trip',params:{'p_trip_id':t['id']});}catch(e){if(mounted)msg(context,e.toString());}},child:const Text('إلغاء الرحلة'))
+ if(t['status']=='requested')TextButton(onPressed:()async{try{await db.rpc('cancel_wasalny_trip',params:{'p_trip_id':t['id']});}catch(e){if(mounted)msg(context,e.toString());}},child:const Text('إلغاء الرحلة')),
  if(t['driver_id']!=null)assignedDriver(t['id'].toString())
  ])));
  @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
