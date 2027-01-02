@@ -223,13 +223,13 @@ class _CustomerState extends State<Customer>{
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
 class _DriverState extends State<Driver>{
- String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;Timer? presenceHeartbeat;
+ String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;Timer? presenceHeartbeat;Timer? alertSettingsTimer;
  final AudioPlayer alertPlayer=AudioPlayer();
  bool alertSoundEnabled=true;String? alertSoundUrl;bool _initialAvailableLoaded=false;
  final Set<String> _knownAvailableTripIds=<String>{};
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
- @override void initState(){super.initState();loadAlertSettings();refresh();}
- @override void dispose(){locationSubscription?.cancel();presenceHeartbeat?.cancel();alertPlayer.dispose();super.dispose();}
+ @override void initState(){super.initState();loadAlertSettings();alertSettingsTimer=Timer.periodic(const Duration(minutes:1),(_)=>loadAlertSettings());refresh();}
+ @override void dispose(){locationSubscription?.cancel();presenceHeartbeat?.cancel();alertSettingsTimer?.cancel();alertPlayer.dispose();super.dispose();}
  Future<void> loadAlertSettings()async{
   try{
    final row=await db.from('app_settings').select('trip_alert_sound_path,trip_alert_sound_enabled').eq('id',1).maybeSingle();
