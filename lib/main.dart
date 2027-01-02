@@ -133,8 +133,11 @@ class _CustomerState extends State<Customer>{
  bool _initialPaymentsLoaded=false;
  String? _acceptedSoundUrl,_paidSoundUrl;
  bool _acceptedSoundEnabled=true,_paidSoundEnabled=true;
+ String _customerName='عميل وصلني',_customerPhone='';
+ int _tabIndex=0;
  Stream<List<Map<String,dynamic>>> get feed=>db.from('trips').stream(primaryKey:['id']).eq('customer_id',db.auth.currentUser!.id).order('created_at',ascending:false);
- @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());_loadCustomerSounds();_watchPayments();registerWasalnyPushDevice();}
+ @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());_loadCustomerSounds();_loadCustomerProfile();_watchPayments();registerWasalnyPushDevice();}
+ Future<void> _loadCustomerProfile()async{try{final p=await db.from('profiles').select('full_name,phone').eq('id',db.auth.currentUser!.id).maybeSingle();if(!mounted||p==null)return;setState((){_customerName=(p['full_name']??'عميل وصلني').toString();_customerPhone=(p['phone']??'').toString();});}catch(_){}}
  Future<void> _loadCustomerSounds()async{
   try{
    final row=await db.from('app_settings').select('trip_accepted_sound_path,trip_accepted_sound_enabled,fare_paid_sound_path,fare_paid_sound_enabled').eq('id',1).maybeSingle();
@@ -319,7 +322,50 @@ class _CustomerState extends State<Customer>{
  if(t['driver_id']!=null)assignedDriver(t['id'].toString()),
  if(t['driver_id']!=null&&['accepted','arrived','in_progress'].contains(t['status']))liveMap(t)
  ])));
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:appBrandColor,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());for(final row in s.data!){final id=row['id'].toString(),status=row['status'].toString();final previous=_knownTripStatuses[id];if(previous!=null&&previous!='accepted'&&status=='accepted')_playCustomerSound(_acceptedSoundUrl,_acceptedSoundEnabled);_knownTripStatuses[id]=status;}if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
+
+ Widget _serviceTile(IconData icon,String title,String subtitle)=>Expanded(child:Material(color:Colors.white,borderRadius:BorderRadius.circular(16),child:InkWell(onTap:newTrip,borderRadius:BorderRadius.circular(16),child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.black12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Container(width:44,height:44,decoration:BoxDecoration(color:appBrandColor.withOpacity(.10),borderRadius:BorderRadius.circular(13)),child:Icon(icon,color:appBrandColor,size:26)),const SizedBox(height:12),Text(title,style:const TextStyle(fontWeight:FontWeight.bold)),const SizedBox(height:4),Text(subtitle,style:const TextStyle(color:Colors.black54,fontSize:12))])))));
+ Widget _homePage()=>ListView(padding:const EdgeInsets.all(16),children:[
+  Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:LinearGradient(colors:[appBrandColor,Color.lerp(appBrandColor,Colors.black,.2)!],begin:Alignment.topRight,end:Alignment.bottomLeft),borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   const Text('أهلاً بيك في وصلني',style:TextStyle(color:Colors.white70)),const SizedBox(height:5),Text(_customerName,style:const TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),
+   const SizedBox(height:16),const Text('مشوارك الجاي؟',style:TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:5),const Text('اطلب توك توك بسهولة وتابع السائق لحد ما يوصل لك.',style:TextStyle(color:Colors.white70)),
+   const SizedBox(height:16),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:newTrip,style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:appBrandColor,padding:const EdgeInsets.symmetric(vertical:14)),icon:const Icon(Icons.near_me),label:const Text('اطلب رحلة الآن',style:TextStyle(fontWeight:FontWeight.bold)))),
+  ])),
+  const SizedBox(height:18),const Text('مكان الانطلاق',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),
+  Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.black12)),child:Row(children:[
+   Icon(Icons.my_location,color:appBrandColor,size:28),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(pickupLat==null?'حدد موقعك الحالي':'تم تحديد موقعك',style:const TextStyle(fontWeight:FontWeight.bold)),Text(pickupLat==null?'استخدم GPS أو اكتب علامة مميزة':'موقع GPS جاهز لطلب الرحلة',style:const TextStyle(color:Colors.black54,fontSize:12))])),
+   IconButton(onPressed:locating?null:choosePickupGps,icon:locating?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):Icon(Icons.gps_fixed,color:appBrandColor)),
+  ])),
+  const SizedBox(height:20),const Text('خدمات وصلني',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),Row(children:[_serviceTile(Icons.electric_rickshaw,'داخل المدينة','15 جنيه ثابت'),const SizedBox(width:10),_serviceTile(Icons.route,'خارج المدينة','قارن عروض السائقين')]),
+  const SizedBox(height:18),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:appBrandColor.withOpacity(.07),borderRadius:BorderRadius.circular(16)),child:Row(children:[Icon(Icons.verified_user_outlined,color:appBrandColor,size:28),const SizedBox(width:12),const Expanded(child:Text('بعد قبول الرحلة ستظهر بيانات السائق ورقم المركبة وموقعه المباشر.',style:TextStyle(fontWeight:FontWeight.w500)))])),
+ ]);
+ Widget _tripsPage()=>StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){
+  if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));
+  if(!s.hasData)return const Center(child:CircularProgressIndicator());
+  for(final row in s.data!){final id=row['id'].toString(),status=row['status'].toString();final previous=_knownTripStatuses[id];if(previous!=null&&previous!='accepted'&&status=='accepted')_playCustomerSound(_acceptedSoundUrl,_acceptedSoundEnabled);_knownTripStatuses[id]=status;}
+  if(s.data!.isEmpty)return Center(child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.receipt_long_outlined,size:58,color:appBrandColor.withOpacity(.5)),const SizedBox(height:12),const Text('لسه مفيش رحلات',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:6),const Text('كل رحلاتك هتظهر هنا'),const SizedBox(height:14),FilledButton(onPressed:newTrip,style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('اطلب أول رحلة'))]));
+  return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,24),children:[const Padding(padding:EdgeInsets.only(bottom:8),child:Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold))),...s.data!.map(trip)]);
+ });
+ Widget _accountPage()=>ListView(padding:const EdgeInsets.all(16),children:[
+  Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:appBrandColor,borderRadius:BorderRadius.circular(18)),child:Row(children:[const CircleAvatar(radius:28,backgroundColor:Colors.white24,child:Icon(Icons.person,color:Colors.white,size:32)),const SizedBox(width:14),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(_customerName,style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.bold)),Text(_customerPhone.isEmpty?'حساب عميل وصلني':_customerPhone,style:const TextStyle(color:Colors.white70))]))])),
+  const SizedBox(height:16),Card(child:Column(children:[
+   ListTile(leading:Icon(Icons.person_outline,color:appBrandColor),title:const Text('بيانات الحساب'),subtitle:Text(_customerPhone.isEmpty?_customerName:'$_customerName • $_customerPhone'),onTap:()=>showDialog<void>(context:context,builder:(d)=>AlertDialog(title:const Text('بيانات الحساب'),content:Text('الاسم: $_customerName\nرقم الهاتف: '+(_customerPhone.isEmpty?'غير مسجل':_customerPhone)),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('إغلاق'))]))),
+   const Divider(height:1),ListTile(leading:Icon(Icons.notifications_outlined,color:appBrandColor),title:const Text('إشعارات الرحلات'),subtitle:const Text('تنبيهات قبول الرحلة وتحديثات الدفع'),onTap:()=>showDialog<void>(context:context,builder:(d)=>AlertDialog(title:const Text('إشعارات وصلني'),content:const Text('تصل تنبيهات الرحلات حسب إعدادات التطبيق والهاتف.'),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('حسناً'))]))),
+   const Divider(height:1),ListTile(leading:Icon(Icons.help_outline,color:appBrandColor),title:const Text('المساعدة والدعم'),subtitle:const Text('طريقة طلب الرحلة ومتابعتها'),onTap:()=>showDialog<void>(context:context,builder:(d)=>AlertDialog(title:const Text('مساعدة وصلني'),content:const Text('حدد مكان الانطلاق والوجهة، ثم اختر رحلة داخل المدينة أو خارجها. بعد قبول السائق ستظهر بياناته وموقعه.'),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('إغلاق'))]))),
+   const Divider(height:1),ListTile(leading:Icon(Icons.info_outline,color:appBrandColor),title:const Text('عن وصلني'),subtitle:const Text('معلومات التطبيق'),onTap:()=>showAboutDialog(context:context,applicationName:appDisplayName,applicationVersion:'1.0.0',applicationLegalese:'خدمة طلب رحلات التوك توك')),
+  ])),const SizedBox(height:12),OutlinedButton.icon(onPressed:()=>logout(context),icon:const Icon(Icons.logout),label:const Text('تسجيل الخروج'),style:OutlinedButton.styleFrom(foregroundColor:Colors.red,padding:const EdgeInsets.all(14))),
+ ]);
+ @override Widget build(BuildContext c)=>Scaffold(
+  backgroundColor:appBackgroundColor,
+  appBar:AppBar(title:Row(children:[const Icon(Icons.electric_rickshaw),const SizedBox(width:8),Text(appDisplayName,style:const TextStyle(fontWeight:FontWeight.bold))]),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(tooltip:'تحديث بيانات الحساب',onPressed:_loadCustomerProfile,icon:const Icon(Icons.refresh))]),
+  body:IndexedStack(index:_tabIndex,children:[_homePage(),_tripsPage(),_accountPage()]),
+  floatingActionButton:_tabIndex==0?FloatingActionButton.extended(onPressed:newTrip,backgroundColor:appBrandColor,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')):null,
+  bottomNavigationBar:NavigationBar(selectedIndex:_tabIndex,onDestinationSelected:(i)=>setState(()=>_tabIndex=i),indicatorColor:appBrandColor.withOpacity(.12),destinations:const[
+   NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'الرئيسية'),
+   NavigationDestination(icon:Icon(Icons.receipt_long_outlined),selectedIcon:Icon(Icons.receipt_long),label:'رحلاتي'),
+   NavigationDestination(icon:Icon(Icons.person_outline),selectedIcon:Icon(Icons.person),label:'حسابي'),
+  ]),
+ );
+
 }
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
