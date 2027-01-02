@@ -47,12 +47,6 @@ Future<void> registerWasalnyPushDevice() async {
   } catch (_) {}
 }
 
-Future<void> sendWasalnyPushEvent(String event, String tripId) async {
-  if (!firebasePushEnabled || db.auth.currentUser == null) return;
-  try {
-    await db.functions.invoke('send-wasalny-push', body: {'event': event, 'trip_id': tripId});
-  } catch (_) {}
-}
 final db = Supabase.instance.client;
 
 void msg(BuildContext context, String message) {
