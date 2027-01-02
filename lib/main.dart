@@ -66,7 +66,7 @@ class _LoginState extends State<Login>{
  if(register)...[SegmentedButton<String>(segments:const [ButtonSegment(value:'customer',label:Text('عميل')),ButtonSegment(value:'driver',label:Text('سائق'))],selected:{role},onSelectionChanged:(v)=>setState(()=>role=v.first)),const SizedBox(height:14),field(name,'الاسم بالكامل'),field(phone,'رقم الهاتف',type:TextInputType.phone)],
  field(email,'البريد الإلكتروني',type:TextInputType.emailAddress),field(pass,'كلمة المرور',secret:true),
  if(register&&role=='driver')... [field(vehicle,'نوع المركبة'),field(number,'رقم المركبة')],
- FilledButton(onPressed:busy?null:submit,style:FilledButton.styleFrom(backgroundColor:green,padding:const EdgeInsets.all(16)),child:busy?const CircularProgressIndicator(color:Colors.white):Text(register?'إنشاء الحساب':'دخول')),
+ FilledButton(onPressed:busy?null:submit,style:FilledButton.styleFrom(backgroundColor:appBrandColor,padding:const EdgeInsets.all(16)),child:busy?const CircularProgressIndicator(color:Colors.white):Text(register?'إنشاء الحساب':'دخول')),
  TextButton(onPressed:busy?null:()=>setState(()=>register=!register),child:Text(register?'لديك حساب؟ تسجيل الدخول':'إنشاء حساب جديد'))
  ])))));
 }
@@ -133,7 +133,7 @@ class _CustomerState extends State<Customer>{
  if(pickupLat!=null&&pickupLng!=null)const Text('تم تحديد موقع الانطلاق عبر GPS',style:TextStyle(color:green,fontSize:12)),
  const SizedBox(height:10),
  TextField(controller:to,decoration:const InputDecoration(labelText:'الوجهة')),const SizedBox(height:10),
- FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('رحلة داخل المدينة - 15 جنيه ثابت')),
+ FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('رحلة داخل المدينة - 15 جنيه ثابت')),
  OutlinedButton(onPressed:busy?null:()=>create('outside'),child:const Text('رحلة خارج المدينة')),
  const Text('داخل المدينة: 15 جنيهًا للرحلة. خارج المدينة: السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
  ]))));
@@ -220,7 +220,7 @@ class _CustomerState extends State<Customer>{
  if(t['driver_id']!=null)assignedDriver(t['id'].toString()),
  if(t['driver_id']!=null&&['accepted','arrived','in_progress'].contains(t['status']))liveMap(t)
  ])));
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:appBrandColor,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
 }
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
@@ -312,7 +312,7 @@ class _DriverState extends State<Driver>{
  Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});_startLocationTracking();if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
- Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('قبول الرحلة'))])));
+ Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('قبول الرحلة'))])));
  Widget pickupMap(Map<String,dynamic> t){
   final lat=(t['pickup_lat'] as num?)?.toDouble();
   final lng=(t['pickup_lng'] as num?)?.toDouble();
@@ -346,7 +346,7 @@ class _DriverState extends State<Driver>{
        )));
      }).toList());
    });
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
  const Icon(Icons.pending_actions,size:70,color:green),
  Text(approval=='rejected'?'تم رفض الحساب. يمكنك إعادة إرسال مستندات التوثيق للمراجعة.':'أكمل توثيق حسابك برفع صورة البطاقة من الوجهين وصورتك الشخصية. لن تظهر الرحلات قبل مراجعة الإدارة.',textAlign:TextAlign.center),
  const SizedBox(height:14),
@@ -785,12 +785,12 @@ class _LoginState extends State<Login>{
  }
  Future<void> enter(String id)async{final p=await db.from('profiles').select('role,is_active').eq('id',id).single();if(p['is_active']!=true){await db.auth.signOut();throw Exception('الحساب غير نشط');}if(!mounted)return;Navigator.pushReplacement(context,MaterialPageRoute(builder:(_)=>p['role']=='driver'?const Driver():const Customer()));}
  Widget field(TextEditingController c,String label,{bool secret=false,TextInputType type=TextInputType.text})=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:c,keyboardType:type,obscureText:secret&&hide,decoration:InputDecoration(labelText:label,suffixIcon:secret?IconButton(onPressed:()=>setState(()=>hide=!hide),icon:Icon(hide?Icons.visibility:Icons.visibility_off)):null)));
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني'),backgroundColor:green,foregroundColor:Colors.white),body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني'),backgroundColor:appBrandColor,foregroundColor:Colors.white),body:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(22),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:480),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
  const Icon(Icons.electric_rickshaw,size:76,color:green),Text(register?'إنشاء حساب':'تسجيل الدخول',textAlign:TextAlign.center,style:const TextStyle(fontSize:25,fontWeight:FontWeight.bold)),const SizedBox(height:20),
  if(register)...[SegmentedButton<String>(segments:const [ButtonSegment(value:'customer',label:Text('عميل')),ButtonSegment(value:'driver',label:Text('سائق'))],selected:{role},onSelectionChanged:(v)=>setState(()=>role=v.first)),const SizedBox(height:14),field(name,'الاسم بالكامل'),field(phone,'رقم الهاتف',type:TextInputType.phone)],
  field(email,'البريد الإلكتروني',type:TextInputType.emailAddress),field(pass,'كلمة المرور',secret:true),
  if(register&&role=='driver')... [field(vehicle,'نوع المركبة'),field(number,'رقم المركبة')],
- FilledButton(onPressed:busy?null:submit,style:FilledButton.styleFrom(backgroundColor:green,padding:const EdgeInsets.all(16)),child:busy?const CircularProgressIndicator(color:Colors.white):Text(register?'إنشاء الحساب':'دخول')),
+ FilledButton(onPressed:busy?null:submit,style:FilledButton.styleFrom(backgroundColor:appBrandColor,padding:const EdgeInsets.all(16)),child:busy?const CircularProgressIndicator(color:Colors.white):Text(register?'إنشاء الحساب':'دخول')),
  TextButton(onPressed:busy?null:()=>setState(()=>register=!register),child:Text(register?'لديك حساب؟ تسجيل الدخول':'إنشاء حساب جديد'))
  ])))));
 }
@@ -857,7 +857,7 @@ class _CustomerState extends State<Customer>{
  if(pickupLat!=null&&pickupLng!=null)const Text('تم تحديد موقع الانطلاق عبر GPS',style:TextStyle(color:green,fontSize:12)),
  const SizedBox(height:10),
  TextField(controller:to,decoration:const InputDecoration(labelText:'الوجهة')),const SizedBox(height:10),
- FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('رحلة داخل المدينة - 15 جنيه ثابت')),
+ FilledButton(onPressed:busy?null:()=>create('city'),style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('رحلة داخل المدينة - 15 جنيه ثابت')),
  OutlinedButton(onPressed:busy?null:()=>create('outside'),child:const Text('رحلة خارج المدينة')),
  const Text('داخل المدينة: 15 جنيهًا للرحلة. خارج المدينة: السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
  ]))));
@@ -944,7 +944,7 @@ class _CustomerState extends State<Customer>{
  if(t['driver_id']!=null)assignedDriver(t['id'].toString()),
  if(t['driver_id']!=null&&['accepted','arrived','in_progress'].contains(t['status']))liveMap(t)
  ])));
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:green,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - العميل'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:newTrip,backgroundColor:appBrandColor,foregroundColor:Colors.white,icon:const Icon(Icons.add_road),label:const Text('اطلب رحلة')),body:StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد رحلات بعد. اضغط اطلب رحلة.'));return ListView(padding:const EdgeInsets.fromLTRB(12,12,12,90),children:[const Text('رحلاتي',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold)),...s.data!.map(trip)]);}));
 }
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
@@ -1036,7 +1036,7 @@ class _DriverState extends State<Driver>{
  Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});_startLocationTracking();if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
- Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:green),child:const Text('قبول الرحلة'))])));
+ Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('قبول الرحلة'))])));
  Widget pickupMap(Map<String,dynamic> t){
   final lat=(t['pickup_lat'] as num?)?.toDouble();
   final lng=(t['pickup_lng'] as num?)?.toDouble();
@@ -1070,7 +1070,7 @@ class _DriverState extends State<Driver>{
        )));
      }).toList());
    });
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:appBrandColor,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
  const Icon(Icons.pending_actions,size:70,color:green),
  Text(approval=='rejected'?'تم رفض الحساب. يمكنك إعادة إرسال مستندات التوثيق للمراجعة.':'أكمل توثيق حسابك برفع صورة البطاقة من الوجهين وصورتك الشخصية. لن تظهر الرحلات قبل مراجعة الإدارة.',textAlign:TextAlign.center),
  const SizedBox(height:14),
