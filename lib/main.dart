@@ -143,7 +143,13 @@ class _DriverState extends State<Driver>{
        )));
      }).toList());
    });
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.pending_actions,size:70,color:green),Text(approval=='rejected'?'تم رفض الحساب. تواصل مع الإدارة.':'حسابك قيد مراجعة الإدارة. ستظهر الرحلات بعد الاعتماد.',textAlign:TextAlign.center),OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
+ @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('وصلني - السائق'),backgroundColor:green,foregroundColor:Colors.white,actions:[IconButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverWalletPage())),icon:const Icon(Icons.account_balance_wallet)),IconButton(onPressed:refresh,icon:const Icon(Icons.refresh)),IconButton(onPressed:()=>logout(c),icon:const Icon(Icons.logout))]),body:checking?const Center(child:CircularProgressIndicator()):approval!='approved'?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+ const Icon(Icons.pending_actions,size:70,color:green),
+ Text(approval=='rejected'?'تم رفض الحساب. يمكنك إعادة إرسال مستندات التوثيق للمراجعة.':'أكمل توثيق حسابك برفع صورة البطاقة من الوجهين وصورتك الشخصية. لن تظهر الرحلات قبل مراجعة الإدارة.',textAlign:TextAlign.center),
+ const SizedBox(height:14),
+ FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const DriverVerificationPage())).then((_)=>refresh()),icon:const Icon(Icons.verified_user),label:const Text('استكمال توثيق الحساب')),
+ OutlinedButton(onPressed:refresh,child:const Text('تحديث الحالة'))
+]))):DefaultTabController(length:2,child:Column(children:[const TabBar(labelColor:green,tabs:[Tab(text:'الطلبات المتاحة'),Tab(text:'رحلاتي')]),Expanded(child:TabBarView(children:[StreamBuilder<List<Map<String,dynamic>>>(stream:available,builder:(c,s){if(s.hasError)return const Center(child:Text('تعذر تحميل الطلبات'));if(!s.hasData)return const Center(child:CircularProgressIndicator());if(s.data!.isEmpty)return const Center(child:Text('لا توجد طلبات متاحة'));return ListView(padding:const EdgeInsets.all(12),children:s.data!.map(card).toList());}),mine()]))])));
 }
 
 
@@ -380,4 +386,111 @@ class _WalletTopupPageState extends State<WalletTopupPage> {
       ),
     );
   }
+}
+
+
+class DriverVerificationPage extends StatefulWidget {
+  const DriverVerificationPage({super.key});
+  @override
+  State<DriverVerificationPage> createState() => _DriverVerificationPageState();
+}
+
+class _DriverVerificationPageState extends State<DriverVerificationPage> {
+  final picker = ImagePicker();
+  XFile? front;
+  XFile? back;
+  XFile? photo;
+  bool busy = false;
+
+  Future<XFile?> chooseImage() async => picker.pickImage(
+    source: ImageSource.gallery, imageQuality: 82, maxWidth: 1600);
+
+  Future<void> pick(String kind) async {
+    final file = await chooseImage();
+    if (file == null || !mounted) return;
+    setState(() {
+      if (kind == 'front') front = file;
+      if (kind == 'back') back = file;
+      if (kind == 'photo') photo = file;
+    });
+  }
+
+  String extensionOf(XFile file) {
+    final ext = file.name.contains('.') ? file.name.split('.').last.toLowerCase() : 'jpg';
+    return ['jpg','jpeg','png','webp'].contains(ext) ? ext : 'jpg';
+  }
+
+  Future<String> upload(XFile file, String bucket, String label, String userId) async {
+    final path = '$userId/${DateTime.now().microsecondsSinceEpoch}_$label.${extensionOf(file)}';
+    await db.storage.from(bucket).uploadBinary(
+      path, await file.readAsBytes(),
+      fileOptions: FileOptions(contentType: file.mimeType ?? 'image/jpeg', upsert: false),
+    );
+    return path;
+  }
+
+  Future<void> submit() async {
+    if (front == null || back == null || photo == null) {
+      msg(context, 'يجب اختيار صور البطاقة من الأمام والخلف والصورة الشخصية.');
+      return;
+    }
+    setState(() => busy = true);
+    final userId = db.auth.currentUser!.id;
+    final uploaded = <MapEntry<String,String>>[];
+    try {
+      final frontPath = await upload(front!, 'driver-verification-documents', 'national_id_front', userId);
+      uploaded.add(MapEntry('driver-verification-documents', frontPath));
+      final backPath = await upload(back!, 'driver-verification-documents', 'national_id_back', userId);
+      uploaded.add(MapEntry('driver-verification-documents', backPath));
+      final photoPath = await upload(photo!, 'driver-avatars', 'profile_photo', userId);
+      uploaded.add(MapEntry('driver-avatars', photoPath));
+      await db.rpc('submit_driver_verification', params: {
+        'p_national_id_front_path': frontPath,
+        'p_national_id_back_path': backPath,
+        'p_profile_photo_path': photoPath,
+      });
+      if (!mounted) return;
+      msg(context, 'تم إرسال مستنداتك بنجاح. ستراجع الإدارة الطلب قبل تفعيل الحساب.');
+      Navigator.pop(context, true);
+    } catch (e) {
+      for (final item in uploaded) {
+        try { await db.storage.from(item.key).remove([item.value]); } catch (_) {}
+      }
+      if (mounted) msg(context, 'تعذر إرسال المستندات: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget imageChoice(String title, XFile? file, VoidCallback onTap) => Card(
+    child: ListTile(
+      leading: const Icon(Icons.image, color: green),
+      title: Text(title),
+      subtitle: Text(file?.name ?? 'لم يتم اختيار صورة'),
+      trailing: OutlinedButton(onPressed: busy ? null : onTap, child: const Text('اختيار')),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('توثيق حساب السائق'), backgroundColor: green, foregroundColor: Colors.white),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('لإكمال تسجيل السائق، ارفع صورًا واضحة للبطاقة الشخصية من الوجهين وصورة شخصية حديثة.', style: TextStyle(fontSize: 16)),
+        const SizedBox(height: 12),
+        imageChoice('البطاقة الشخصية — الوجه الأمامي', front, () => pick('front')),
+        imageChoice('البطاقة الشخصية — الوجه الخلفي', back, () => pick('back')),
+        imageChoice('الصورة الشخصية للسائق', photo, () => pick('photo')),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: busy ? null : submit,
+          style: FilledButton.styleFrom(backgroundColor: green, padding: const EdgeInsets.all(15)),
+          child: busy ? const CircularProgressIndicator(color: Colors.white) : const Text('إرسال للمراجعة'),
+        ),
+        const SizedBox(height: 8),
+        const Text('صور البطاقة محفوظة في مساحة خاصة ولا تظهر للعملاء.'),
+      ],
+    ),
+  );
 }
