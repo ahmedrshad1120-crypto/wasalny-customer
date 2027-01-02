@@ -67,6 +67,79 @@ jobs:
               app_text = app_text.replace("plugins {", "plugins {\n" + apply_line, 1)
               app.write_text(app_text)
           print("Firebase Android Gradle plugin configured.")
+
+          import re, wave, math, struct
+          app_text = app.read_text()
+          match = re.search(r'applicationId\\s*[=(]\\s*["\\']([^"\\']+)', app_text)
+          package_name = match.group(1) if match else "com.wasalny.wasalny_customer"
+          kotlin_dir = Path("android/app/src/main/kotlin") / Path(*package_name.split("."))
+          kotlin_dir.mkdir(parents=True, exist_ok=True)
+          main_activity = kotlin_dir / "MainActivity.kt"
+          main_activity.write_text(f"""package {package_name}
+
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.media.AudioAttributes
+          import android.net.Uri
+          import android.os.Build
+          import io.flutter.embedding.android.FlutterActivity
+
+          class MainActivity : FlutterActivity() {{
+              override fun onCreate(savedInstanceState: android.os.Bundle?) {{
+                  super.onCreate(savedInstanceState)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                      val manager = getSystemService(NotificationManager::class.java)
+                      val audio = AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                          .build()
+                      fun addChannel(id: String, label: String, soundName: String) {{
+                          val channel = NotificationChannel(id, label, NotificationManager.IMPORTANCE_HIGH)
+                          channel.description = label
+                          channel.enableVibration(true)
+                          val soundId = resources.getIdentifier(soundName, "raw", packageName)
+                          if (soundId != 0) channel.setSound(Uri.parse("android.resource://$packageName/$soundId"), audio)
+                          manager.createNotificationChannel(channel)
+                      }}
+                      addChannel("wasalny_trip_requests", "طلب رحلة جديدة للسائق", "wasalny_trip_request")
+                      addChannel("wasalny_trip_accepted", "قبول الرحلة للعميل", "wasalny_trip_accepted")
+                      addChannel("wasalny_fare_paid", "تأكيد دفع الأجرة", "wasalny_fare_paid")
+                  }}
+              }}
+          }}
+          """)
+          raw_dir = Path("android/app/src/main/res/raw")
+          raw_dir.mkdir(parents=True, exist_ok=True)
+          tones = {
+              "wasalny_trip_request": [(880, .13), (0, .08), (1175, .18)],
+              "wasalny_trip_accepted": [(659, .12), (784, .12), (988, .24)],
+              "wasalny_fare_paid": [(1047, .10), (1319, .20)],
+          }
+          rate = 22050
+          for filename, notes in tones.items():
+              samples = []
+              for frequency, duration in notes:
+                  count = int(rate * duration)
+                  for i in range(count):
+                      if frequency == 0:
+                          sample = 0
+                      else:
+                          envelope = min(1.0, i / 220, (count - i) / 500)
+                          sample = int(9000 * envelope * math.sin(2 * math.pi * frequency * i / rate))
+                      samples.append(sample)
+              with wave.open(str(raw_dir / (filename + ".wav")), "wb") as audio_file:
+                  audio_file.setnchannels(1)
+                  audio_file.setsampwidth(2)
+                  audio_file.setframerate(rate)
+                  audio_file.writeframes(b"".join(struct.pack("<h", x) for x in samples))
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          manifest_text = manifest.read_text()
+          metadata = '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="wasalny_trip_requests" />'
+          if "com.google.firebase.messaging.default_notification_channel_id" not in manifest_text:
+              manifest_text = manifest_text.replace("</application>", "        " + metadata + "\\n    </application>")
+              manifest.write_text(manifest_text)
+          print(f"Configured FCM channels and event sounds for {package_name}.")
           PY
           echo "enabled=true" >> "$GITHUB_OUTPUT"
 
