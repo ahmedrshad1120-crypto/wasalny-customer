@@ -12,6 +12,11 @@ const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 const green = Color(0xFF087F5B);
 final db = Supabase.instance.client;
 
+void msg(BuildContext context, String message) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger?.showSnackBar(SnackBar(content: Text(message)));
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (supabaseKey.isEmpty) { runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('إعداد الاتصال غير مكتمل'))))); return; }
