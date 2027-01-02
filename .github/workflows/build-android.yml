@@ -74,7 +74,7 @@ jobs:
 
           import re, wave, math, struct
           app_text = app.read_text()
-          match = re.search(r'applicationId\\s*[=(]\\s*["\\']([^"\\']+)', app_text)
+          match = re.search(r'applicationId\s*[=(]\s*["\']([^"\']+)', app_text)
           package_name = match.group(1) if match else "com.wasalny.wasalny_customer"
           kotlin_dir = Path("android/app/src/main/kotlin") / Path(*package_name.split("."))
           kotlin_dir.mkdir(parents=True, exist_ok=True)
