@@ -169,7 +169,7 @@ class _CustomerState extends State<Customer>{
     for(final row in rows){
      final id=row['id'].toString(),status=row['status'].toString();
      final previous=_knownPaymentStatuses[id];
-     if(previous!=null&&previous!='paid'&&status=='paid'){_playCustomerSound(_paidSoundUrl,_paidSoundEnabled);final tripId=row['trip_id']?.toString();if(tripId!=null)sendWasalnyPushEvent('fare_paid',tripId);}
+     if(previous!=null&&previous!='paid'&&status=='paid'){_playCustomerSound(_paidSoundUrl,_paidSoundEnabled);}
      _knownPaymentStatuses[id]=status;
     }
    },onError:(_){});
@@ -206,7 +206,6 @@ class _CustomerState extends State<Customer>{
   }else{
    tripId=await db.rpc('create_outside_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':null});
   }
-  await sendWasalnyPushEvent('trip_requested',tripId.toString());
   String? locationWarning;
   if(pickupLat!=null&&pickupLng!=null){
    try{await db.rpc('set_wasalny_trip_pickup_location',params:{'p_trip_id':tripId.toString(),'p_latitude':pickupLat,'p_longitude':pickupLng});}
@@ -233,7 +232,7 @@ class _CustomerState extends State<Customer>{
  OutlinedButton(onPressed:busy?null:()=>create('outside'),child:const Text('رحلة خارج المدينة')),
  const Text('داخل المدينة: 15 جنيهًا للرحلة. خارج المدينة: السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
  ]))));
- Future<void> acceptOffer(String id)async{try{final result=await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});final tripId=(result is Map?result['trip_id']:null)?.toString();if(tripId!=null)await sendWasalnyPushEvent('trip_accepted',tripId);if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
+ Future<void> acceptOffer(String id)async{try{await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
  Future<Map<String,dynamic>?> driverDetails(String tripId)async{
    final result=await db.rpc('get_trip_driver_public_details',params:{'p_trip_id':tripId});
    if(result is List && result.isNotEmpty)return Map<String,dynamic>.from(result.first as Map);
@@ -377,7 +376,7 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    for(final row in rows){
     final id=row['id'].toString(),status=row['status'].toString();
     final previous=_knownDriverPaymentStatuses[id];
-    if(previous!=null&&previous!='paid'&&status=='paid'){_playFarePaidAlert();final tripId=row['trip_id']?.toString();if(tripId!=null)sendWasalnyPushEvent('fare_paid',tripId);}
+    if(previous!=null&&previous!='paid'&&status=='paid'){_playFarePaidAlert();}
     _knownDriverPaymentStatuses[id]=status;
    }
   },onError:(_){});
@@ -478,7 +477,7 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    await _publishLocation(initial);
   }catch(e){if(mounted)msg(context,'تعذر تشغيل تتبع الموقع: $e');}
  }
- Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});await sendWasalnyPushEvent('trip_accepted',id);_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
+ Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});_startLocationTracking();if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
  Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('قبول الرحلة'))])));
