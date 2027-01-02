@@ -40,13 +40,16 @@ jobs:
         env:
           FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
+          mkdir -p android/app
+          if [ -n "$FIREBASE_GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          elif [ -f firebase/google-services.json ]; then
+            cp firebase/google-services.json android/app/google-services.json
+          else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Firebase config not yet added; building app with push registration disabled."
+            echo "Firebase config not found; building without push registration."
             exit 0
           fi
-          mkdir -p android/app
-          printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > android/app/google-services.json
           python3 - <<'PY'
           from pathlib import Path
 
