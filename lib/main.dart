@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -12,6 +14,45 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://jtinryxmrknwryvooyyz.supabase.co');
 const supabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 const green = Color(0xFF087F5B);
+const firebasePushEnabled = bool.fromEnvironment('FIREBASE_PUSH_ENABLED', defaultValue: false);
+
+@pragma('vm:entry-point')
+Future<void> wasalnyFirebaseBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+}
+
+Future<void> _savePushToken(String token) async {
+  final user = db.auth.currentUser;
+  if (user == null || token.isEmpty) return;
+  try {
+    await db.from('push_devices').upsert({
+      'user_id': user.id,
+      'fcm_token': token,
+      'platform': 'android',
+      'is_active': true,
+      'last_seen_at': DateTime.now().toUtc().toIso8601String(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'fcm_token');
+  } catch (_) {}
+}
+
+Future<void> registerWasalnyPushDevice() async {
+  if (!firebasePushEnabled || Firebase.apps.isEmpty || db.auth.currentUser == null) return;
+  try {
+    final messaging = FirebaseMessaging.instance;
+    await messaging.requestPermission(alert: true, badge: true, sound: true);
+    final token = await messaging.getToken();
+    if (token != null) await _savePushToken(token);
+    messaging.onTokenRefresh.listen(_savePushToken);
+  } catch (_) {}
+}
+
+Future<void> sendWasalnyPushEvent(String event, String tripId) async {
+  if (!firebasePushEnabled || db.auth.currentUser == null) return;
+  try {
+    await db.functions.invoke('send-wasalny-push', body: {'event': event, 'trip_id': tripId});
+  } catch (_) {}
+}
 final db = Supabase.instance.client;
 
 void msg(BuildContext context, String message) {
@@ -23,6 +64,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (supabaseKey.isEmpty) { runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('إعداد الاتصال غير مكتمل'))))); return; }
   await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  if (firebasePushEnabled) {
+    try {
+      await Firebase.initializeApp();
+      FirebaseMessaging.onBackgroundMessage(wasalnyFirebaseBackgroundHandler);
+    } catch (_) {}
+  }
   runApp(const App());
 }
 Color appBrandColor = green;
@@ -93,7 +140,7 @@ class _CustomerState extends State<Customer>{
  String? _acceptedSoundUrl,_paidSoundUrl;
  bool _acceptedSoundEnabled=true,_paidSoundEnabled=true;
  Stream<List<Map<String,dynamic>>> get feed=>db.from('trips').stream(primaryKey:['id']).eq('customer_id',db.auth.currentUser!.id).order('created_at',ascending:false);
- @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());_loadCustomerSounds();_watchPayments();}
+ @override void initState(){super.initState();searchTimer=Timer.periodic(const Duration(seconds:15),(_)=>advanceSearches());_loadCustomerSounds();_watchPayments();registerWasalnyPushDevice();}
  Future<void> _loadCustomerSounds()async{
   try{
    final row=await db.from('app_settings').select('trip_accepted_sound_path,trip_accepted_sound_enabled,fare_paid_sound_path,fare_paid_sound_enabled').eq('id',1).maybeSingle();
@@ -122,7 +169,7 @@ class _CustomerState extends State<Customer>{
     for(final row in rows){
      final id=row['id'].toString(),status=row['status'].toString();
      final previous=_knownPaymentStatuses[id];
-     if(previous!=null&&previous!='paid'&&status=='paid')_playCustomerSound(_paidSoundUrl,_paidSoundEnabled);
+     if(previous!=null&&previous!='paid'&&status=='paid'){_playCustomerSound(_paidSoundUrl,_paidSoundEnabled);final tripId=row['trip_id']?.toString();if(tripId!=null)sendWasalnyPushEvent('fare_paid',tripId);}
      _knownPaymentStatuses[id]=status;
     }
    },onError:(_){});
@@ -159,6 +206,7 @@ class _CustomerState extends State<Customer>{
   }else{
    tripId=await db.rpc('create_outside_wasalny_trip',params:{'p_pickup_address':from.text.trim(),'p_destination_address':to.text.trim(),'p_distance_km':null});
   }
+  await sendWasalnyPushEvent('trip_requested',tripId.toString());
   String? locationWarning;
   if(pickupLat!=null&&pickupLng!=null){
    try{await db.rpc('set_wasalny_trip_pickup_location',params:{'p_trip_id':tripId.toString(),'p_latitude':pickupLat,'p_longitude':pickupLng});}
@@ -185,7 +233,7 @@ class _CustomerState extends State<Customer>{
  OutlinedButton(onPressed:busy?null:()=>create('outside'),child:const Text('رحلة خارج المدينة')),
  const Text('داخل المدينة: 15 جنيهًا للرحلة. خارج المدينة: السائق يحدد السعر وأنت تختار العرض المناسب.',textAlign:TextAlign.center)
  ]))));
- Future<void> acceptOffer(String id)async{try{await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
+ Future<void> acceptOffer(String id)async{try{final result=await db.rpc('accept_wasalny_trip_offer',params:{'p_offer_id':id});final tripId=(result is Map?result['trip_id']:null)?.toString();if(tripId!=null)await sendWasalnyPushEvent('trip_accepted',tripId);if(mounted)msg(context,'تم قبول عرض السائق');}catch(e){if(mounted)msg(context,'تعذر قبول العرض: '+e.toString());}}
  Future<Map<String,dynamic>?> driverDetails(String tripId)async{
    final result=await db.rpc('get_trip_driver_public_details',params:{'p_trip_id':tripId});
    if(result is List && result.isNotEmpty)return Map<String,dynamic>.from(result.first as Map);
@@ -291,7 +339,7 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
  bool alertSoundEnabled=true;String? alertSoundUrl;bool farePaidSoundEnabled=true;String? farePaidSoundUrl;bool _initialAvailableLoaded=false;
  final Set<String> _knownAvailableTripIds=<String>{};
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
- @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);loadAlertSettings();_watchDriverPayments();alertSettingsTimer=Timer.periodic(const Duration(minutes:1),(_)=>loadAlertSettings());refresh();}
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);registerWasalnyPushDevice();loadAlertSettings();_watchDriverPayments();alertSettingsTimer=Timer.periodic(const Duration(minutes:1),(_)=>loadAlertSettings());refresh();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&approval=='approved'&&!_resumeCheckRunning){_restartLocationTracking();}}
  Future<void> _restartLocationTracking()async{_resumeCheckRunning=true;try{await locationSubscription?.cancel();locationSubscription=null;presenceHeartbeat?.cancel();presenceHeartbeat=null;await refresh();}finally{_resumeCheckRunning=false;}}
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);locationSubscription?.cancel();presenceHeartbeat?.cancel();alertSettingsTimer?.cancel();_driverPaymentSubscription?.cancel();alertPlayer.dispose();super.dispose();}
@@ -329,7 +377,7 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    for(final row in rows){
     final id=row['id'].toString(),status=row['status'].toString();
     final previous=_knownDriverPaymentStatuses[id];
-    if(previous!=null&&previous!='paid'&&status=='paid')_playFarePaidAlert();
+    if(previous!=null&&previous!='paid'&&status=='paid'){_playFarePaidAlert();final tripId=row['trip_id']?.toString();if(tripId!=null)sendWasalnyPushEvent('fare_paid',tripId);}
     _knownDriverPaymentStatuses[id]=status;
    }
   },onError:(_){});
@@ -430,7 +478,7 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    await _publishLocation(initial);
   }catch(e){if(mounted)msg(context,'تعذر تشغيل تتبع الموقع: $e');}
  }
- Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
+ Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});await sendWasalnyPushEvent('trip_accepted',id);_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
  Future<void> offer(String id)async{final ctl=TextEditingController();final v=await showDialog<double>(context:context,builder:(c)=>AlertDialog(title:const Text('حدد سعرك'),content:TextField(controller:ctl,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'السعر بالجنيه (الحد الأدنى 15)')),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,double.tryParse(ctl.text.replaceAll(',','.'))),child:const Text('إرسال'))]));ctl.dispose();if(v==null)return;try{await db.rpc('create_wasalny_trip_offer',params:{'p_trip_id':id,'p_proposed_fare':v});if(mounted)msg(context,'تم إرسال العرض للعميل');}catch(e){if(mounted)msg(context,'تعذر إرسال العرض: '+e.toString());}}
  Future<void> change(String id,String next)async{try{await db.rpc('update_wasalny_trip_status',params:{'p_trip_id':id,'p_new_status':next});_startLocationTracking();if(mounted)msg(context,'تم تحديث حالة الرحلة');}catch(e){if(mounted)msg(context,e.toString());}}
  Widget card(Map<String,dynamic> t)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(t['trip_type']=='outside'?'رحلة خارج المدينة':'رحلة داخل المدينة',style:const TextStyle(fontSize:17,fontWeight:FontWeight.bold)),Text('من: '+t['pickup_address']),Text('إلى: '+t['destination_address']),if(t['trip_type']=='outside')OutlinedButton(onPressed:()=>offer(t['id'].toString()),child:const Text('تقديم عرض سعر'))else FilledButton(onPressed:()=>accept(t['id'].toString()),style:FilledButton.styleFrom(backgroundColor:appBrandColor),child:const Text('قبول الرحلة'))])));
