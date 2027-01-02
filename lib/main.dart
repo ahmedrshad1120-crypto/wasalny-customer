@@ -222,10 +222,35 @@ class _CustomerState extends State<Customer>{
 
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
 class _DriverState extends State<Driver>{
- String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;
+ String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;Timer? presenceHeartbeat;
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
  @override void initState(){super.initState();refresh();}
- @override void dispose(){locationSubscription?.cancel();super.dispose();}
+ @override void dispose(){locationSubscription?.cancel();presenceHeartbeat?.cancel();super.dispose();}
+ Future<void> _publishLocation(Position position)async{
+  final userId=db.auth.currentUser?.id;
+  if(userId==null)return;
+  try{
+   await db.from('driver_presence').upsert({
+    'driver_id':userId,
+    'latitude':position.latitude,
+    'longitude':position.longitude,
+    'accuracy_m':position.accuracy,
+    'updated_at':DateTime.now().toUtc().toIso8601String()
+   },onConflict:'driver_id');
+   final active=await db.from('trips').select('id').eq('driver_id',userId).inFilter('status',['accepted','arrived','in_progress']).limit(1);
+   if(active is List&&active.isNotEmpty){
+    await db.from('trip_driver_locations').upsert({
+     'trip_id':active.first['id'],
+     'driver_id':userId,
+     'latitude':position.latitude,
+     'longitude':position.longitude,
+     'accuracy_m':position.accuracy,
+     'heading':position.heading,
+     'updated_at':DateTime.now().toUtc().toIso8601String()
+    },onConflict:'trip_id');
+   }
+  }catch(_){}
+ }
  Future<void> refresh()async{
   try{
    final d=await db.from('drivers').select('approval_status,national_id_front_path,national_id_back_path,profile_photo_path').eq('id',db.auth.currentUser!.id).maybeSingle();
@@ -235,7 +260,7 @@ class _DriverState extends State<Driver>{
    final next=status=='approved'&&!hasDocs?'pending':status;
    setState((){approval=next;checking=false;});
    if(next=='approved')_startLocationTracking();
-   else{await locationSubscription?.cancel();locationSubscription=null;}
+   else{await locationSubscription?.cancel();locationSubscription=null;presenceHeartbeat?.cancel();presenceHeartbeat=null;}
   }catch(_){if(mounted)setState(()=>checking=false);}
  }
  Future<void> _startLocationTracking()async{
@@ -247,31 +272,15 @@ class _DriverState extends State<Driver>{
    var permission=await Geolocator.checkPermission();
    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)msg(context,'اسمح للتطبيق بالوصول إلى الموقع لتفعيل تتبع الرحلات');return;}
-   locationSubscription=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10)).listen((position)async{
+   locationSubscription=Geolocator.getPositionStream(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,distanceFilter:10)).listen(_publishLocation);
+   presenceHeartbeat??=Timer.periodic(const Duration(seconds:45),(_)async{
     try{
-     final userId=db.auth.currentUser?.id;
-     if(userId==null)return;
-     await db.from('driver_presence').upsert({
-      'driver_id':userId,
-      'latitude':position.latitude,
-      'longitude':position.longitude,
-      'accuracy_m':position.accuracy,
-      'updated_at':DateTime.now().toUtc().toIso8601String()
-     },onConflict:'driver_id');
-     final active=await db.from('trips').select('id').eq('driver_id',userId).inFilter('status',['accepted','arrived','in_progress']).limit(1);
-     if(active is List&&active.isNotEmpty){
-      await db.from('trip_driver_locations').upsert({
-       'trip_id':active.first['id'],
-       'driver_id':userId,
-       'latitude':position.latitude,
-       'longitude':position.longitude,
-       'accuracy_m':position.accuracy,
-       'heading':position.heading,
-       'updated_at':DateTime.now().toUtc().toIso8601String()
-      },onConflict:'trip_id');
-     }
+     final position=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));
+     await _publishLocation(position);
     }catch(_){}
    });
+   final initial=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));
+   await _publishLocation(initial);
   }catch(e){if(mounted)msg(context,'تعذر تشغيل تتبع الموقع: $e');}
  }
  Future<void> accept(String id)async{try{await db.rpc('accept_wasalny_trip',params:{'p_trip_id':id});_startLocationTracking();if(mounted)msg(context,'تم قبول الرحلة');}catch(e){if(mounted)msg(context,'تعذر قبول الرحلة: '+e.toString());}}
