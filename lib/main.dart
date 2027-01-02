@@ -27,7 +27,9 @@ String? brandSplashUrl;
 
 Color _brandColor(dynamic value, Color fallback) {
   final raw = value?.toString().replaceAll('#', '') ?? '';
-  if (!RegExp(r'^[0-9a-fA-F]{6}(BuildContext c,String s)=>ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(s)));
+  if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(raw)) return fallback;
+  return Color(int.parse('FF$raw', radix: 16));
+}
 Future<T> retry<T>(Future<T> Function() f) async {
   for(var i=0;i<3;i++){try{return await f();}catch(e){final s=e.toString().toLowerCase();final dns=s.contains('failed host lookup')||s.contains('errno = 7')||s.contains('no address associated with hostname');if(!dns||i==2)rethrow;await Future.delayed(Duration(seconds:i+1));}}
   throw Exception('network');
@@ -2093,10 +2095,6 @@ class _DriverVerificationPageState extends State<DriverVerificationPage> {
     ),
   );
 }
-).hasMatch(raw)) return fallback;
-  return Color(int.parse('FF$raw', radix: 16));
-}
-
 class App extends StatefulWidget {
   const App({super.key});
   @override State<App> createState() => _AppState();
