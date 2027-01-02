@@ -55,7 +55,7 @@ jobs:
           print(f"Configured release build to bypass crashing Lint analysis in {gradle_file}")
           PY
 
-      - name: Ensure Android internet permission
+      - name: Ensure Android internet and location permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -68,11 +68,17 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           android_name = "{http://schemas.android.com/apk/res/android}name"
-          permission = "android.permission.INTERNET"
-          if not any(node.get(android_name) == permission for node in root.findall("uses-permission")):
-              ET.SubElement(root, "uses-permission", {android_name: permission})
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_COARSE_LOCATION",
+              "android.permission.ACCESS_FINE_LOCATION",
+          ]
+          existing = {node.get(android_name) for node in root.findall("uses-permission")}
+          for permission in permissions:
+              if permission not in existing:
+                  ET.SubElement(root, "uses-permission", {android_name: permission})
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Verified INTERNET permission in AndroidManifest.xml")
+          print("Verified INTERNET and location permissions in AndroidManifest.xml")
           PY
 
       - name: Install dependencies
