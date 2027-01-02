@@ -61,14 +61,14 @@ jobs:
                          if settings.suffix == ".kts" else
                          "    id 'com.google.gms.google-services' version '4.4.2' apply false")
           if "com.google.gms.google-services" not in settings_text:
-              settings_text = settings_text.replace("plugins {", "plugins {\\n" + plugin_line, 1)
+              settings_text = settings_text.replace("plugins {", "plugins {\n" + plugin_line, 1)
               settings.write_text(settings_text)
           app_text = app.read_text()
           apply_line = ('    id("com.google.gms.google-services")'
                         if app.suffix == ".kts" else
                         "    id 'com.google.gms.google-services'")
           if "com.google.gms.google-services" not in app_text:
-              app_text = app_text.replace("plugins {", "plugins {\\n" + apply_line, 1)
+              app_text = app_text.replace("plugins {", "plugins {\n" + apply_line, 1)
               app.write_text(app_text)
           print("Firebase Android Gradle plugin configured.")
 
@@ -141,7 +141,7 @@ jobs:
           manifest_text = manifest.read_text()
           metadata = '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="wasalny_trip_requests" />'
           if "com.google.firebase.messaging.default_notification_channel_id" not in manifest_text:
-              manifest_text = manifest_text.replace("</application>", "        " + metadata + "\\n    </application>")
+              manifest_text = manifest_text.replace("</application>", "        " + metadata + "\n    </application>")
               manifest.write_text(manifest_text)
           print(f"Configured FCM channels and event sounds for {package_name}.")
           PY
