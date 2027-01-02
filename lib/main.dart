@@ -324,19 +324,141 @@ class _CustomerState extends State<Customer>{
  ])));
 
  Widget _serviceTile(IconData icon,String title,String subtitle)=>Expanded(child:Material(color:Colors.white,borderRadius:BorderRadius.circular(16),child:InkWell(onTap:newTrip,borderRadius:BorderRadius.circular(16),child:Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.black12)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Container(width:44,height:44,decoration:BoxDecoration(color:appBrandColor.withOpacity(.10),borderRadius:BorderRadius.circular(13)),child:Icon(icon,color:appBrandColor,size:26)),const SizedBox(height:12),Text(title,style:const TextStyle(fontWeight:FontWeight.bold)),const SizedBox(height:4),Text(subtitle,style:const TextStyle(color:Colors.black54,fontSize:12))])))));
- Widget _homePage()=>ListView(padding:const EdgeInsets.all(16),children:[
-  Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:LinearGradient(colors:[appBrandColor,Color.lerp(appBrandColor,Colors.black,.2)!],begin:Alignment.topRight,end:Alignment.bottomLeft),borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-   const Text('أهلاً بيك في وصلني',style:TextStyle(color:Colors.white70)),const SizedBox(height:5),Text(_customerName,style:const TextStyle(color:Colors.white,fontSize:23,fontWeight:FontWeight.bold)),
-   const SizedBox(height:16),const Text('مشوارك الجاي؟',style:TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:5),const Text('اطلب توك توك بسهولة وتابع السائق لحد ما يوصل لك.',style:TextStyle(color:Colors.white70)),
-   const SizedBox(height:16),SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:newTrip,style:FilledButton.styleFrom(backgroundColor:Colors.white,foregroundColor:appBrandColor,padding:const EdgeInsets.symmetric(vertical:14)),icon:const Icon(Icons.near_me),label:const Text('اطلب رحلة الآن',style:TextStyle(fontWeight:FontWeight.bold)))),
-  ])),
-  const SizedBox(height:18),const Text('مكان الانطلاق',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:8),
-  Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),border:Border.all(color:Colors.black12)),child:Row(children:[
-   Icon(Icons.my_location,color:appBrandColor,size:28),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(pickupLat==null?'حدد موقعك الحالي':'تم تحديد موقعك',style:const TextStyle(fontWeight:FontWeight.bold)),Text(pickupLat==null?'استخدم GPS أو اكتب علامة مميزة':'موقع GPS جاهز لطلب الرحلة',style:const TextStyle(color:Colors.black54,fontSize:12))])),
-   IconButton(onPressed:locating?null:choosePickupGps,icon:locating?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2)):Icon(Icons.gps_fixed,color:appBrandColor)),
-  ])),
-  const SizedBox(height:20),const Text('خدمات وصلني',style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)),const SizedBox(height:10),Row(children:[_serviceTile(Icons.electric_rickshaw,'داخل المدينة','15 جنيه ثابت'),const SizedBox(width:10),_serviceTile(Icons.route,'خارج المدينة','قارن عروض السائقين')]),
-  const SizedBox(height:18),Container(padding:const EdgeInsets.all(16),decoration:BoxDecoration(color:appBrandColor.withOpacity(.07),borderRadius:BorderRadius.circular(16)),child:Row(children:[Icon(Icons.verified_user_outlined,color:appBrandColor,size:28),const SizedBox(width:12),const Expanded(child:Text('بعد قبول الرحلة ستظهر بيانات السائق ورقم المركبة وموقعه المباشر.',style:TextStyle(fontWeight:FontWeight.w500)))])),
+ Widget _homePage()=>Stack(children:[
+  Positioned.fill(
+   child:FlutterMap(
+    key:ValueKey('customer-home-map-${pickupLat?.toStringAsFixed(4)??'default'}-${pickupLng?.toStringAsFixed(4)??'default'}'),
+    options:MapOptions(
+     initialCenter:pickupLat!=null&&pickupLng!=null
+       ?LatLng(pickupLat!,pickupLng!)
+       :const LatLng(31.2933,30.5221),
+     initialZoom:15,
+    ),
+    children:[
+     TileLayer(
+      urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      userAgentPackageName:'com.wasalny.customer',
+     ),
+     if(pickupLat!=null&&pickupLng!=null)
+      MarkerLayer(markers:[
+       Marker(
+        point:LatLng(pickupLat!,pickupLng!),
+        width:54,height:54,
+        child:Container(
+         decoration:BoxDecoration(color:appBrandColor,shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3),boxShadow:[BoxShadow(color:Colors.black.withOpacity(.2),blurRadius:8)]),
+         child:const Icon(Icons.person_pin_circle,color:Colors.white,size:34),
+        ),
+       ),
+      ]),
+    ],
+   ),
+  ),
+  Positioned(
+   top:12,left:14,right:14,
+   child:Material(
+    color:Colors.white,
+    elevation:5,
+    borderRadius:BorderRadius.circular(17),
+    child:InkWell(
+     borderRadius:BorderRadius.circular(17),
+     onTap:newTrip,
+     child:Padding(
+      padding:const EdgeInsets.symmetric(horizontal:15,vertical:14),
+      child:Row(children:[
+       Icon(Icons.search,color:appBrandColor,size:28),
+       const SizedBox(width:12),
+       const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('إلى أين تريد الذهاب؟',style:TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
+        SizedBox(height:3),
+        Text('اكتب وجهتك لطلب مشوارك',style:TextStyle(color:Colors.black54,fontSize:12)),
+       ])),
+       Icon(Icons.arrow_forward_ios,color:Colors.black45,size:16),
+      ]),
+     ),
+    ),
+   ),
+  ),
+  Positioned(
+   left:8,bottom:218,
+   child:Material(
+    color:Colors.white,
+    shape:const CircleBorder(),
+    elevation:3,
+    child:IconButton(
+     tooltip:'العودة إلى موقعي',
+     onPressed:locating?null:choosePickupGps,
+     icon:locating
+       ?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2))
+       :Icon(Icons.my_location,color:appBrandColor),
+    ),
+   ),
+  ),
+  Positioned(
+   left:12,right:12,bottom:10,
+   child:SafeArea(
+    top:false,
+    child:Container(
+     padding:const EdgeInsets.fromLTRB(16,16,16,14),
+     decoration:BoxDecoration(
+      color:Colors.white,
+      borderRadius:BorderRadius.circular(22),
+      boxShadow:[BoxShadow(color:Colors.black.withOpacity(.16),blurRadius:18,offset:const Offset(0,4))],
+     ),
+     child:Column(
+      mainAxisSize:MainAxisSize.min,
+      crossAxisAlignment:CrossAxisAlignment.stretch,
+      children:[
+       Row(children:[
+        Icon(Icons.trip_origin,color:appBrandColor,size:20),
+        const SizedBox(width:9),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+         const Text('مكان الانطلاق',style:TextStyle(fontSize:12,color:Colors.black54)),
+         Text(
+          pickupLat!=null?'تم تحديد موقعك الحالي':'حدد موقعك أو اكتب علامة مميزة',
+          maxLines:1,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontWeight:FontWeight.bold,fontSize:14),
+         ),
+        ])),
+        TextButton.icon(
+         onPressed:locating?null:choosePickupGps,
+         icon:const Icon(Icons.gps_fixed,size:18),
+         label:const Text('GPS'),
+         style:TextButton.styleFrom(foregroundColor:appBrandColor),
+        ),
+       ]),
+       const Divider(height:20),
+       const Text('اختر نوع الرحلة',style:TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
+       const SizedBox(height:10),
+       Row(children:[
+        Expanded(child:FilledButton.icon(
+         onPressed:newTrip,
+         style:FilledButton.styleFrom(backgroundColor:appBrandColor,foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:14)),
+         icon:const Icon(Icons.electric_rickshaw),
+         label:const Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('داخل المدينة',style:TextStyle(fontWeight:FontWeight.bold)),
+          Text('15 جنيه ثابت',style:TextStyle(fontSize:11)),
+         ]),
+        )),
+        const SizedBox(width:10),
+        Expanded(child:OutlinedButton.icon(
+         onPressed:newTrip,
+         style:OutlinedButton.styleFrom(foregroundColor:appBrandColor,side:BorderSide(color:appBrandColor),padding:const EdgeInsets.symmetric(vertical:14)),
+         icon:const Icon(Icons.route),
+         label:const Column(mainAxisSize:MainAxisSize.min,children:[
+          Text('خارج المدينة',style:TextStyle(fontWeight:FontWeight.bold)),
+          Text('قارن عروض السائقين',style:TextStyle(fontSize:10)),
+         ]),
+        )),
+       ]),
+      ],
+     ),
+    ),
+   ),
+  ),
+  Positioned(
+   left:8,bottom:202,
+   child:IgnorePointer(child:Text('© OpenStreetMap contributors',style:TextStyle(fontSize:9,color:Colors.black54,backgroundColor:Colors.white70))),
+  ),
  ]);
  Widget _tripsPage()=>StreamBuilder<List<Map<String,dynamic>>>(stream:feed,builder:(c,s){
   if(s.hasError)return const Center(child:Text('تعذر تحميل الرحلات. تحقق من الإنترنت.'));
