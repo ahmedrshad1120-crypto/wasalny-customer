@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:image_picker/image_picker.dart';
@@ -307,6 +308,12 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
    var permission=await Geolocator.checkPermission();
    if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
    if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){if(mounted)msg(context,'اسمح للتطبيق بالوصول إلى الموقع لتفعيل تتبع الرحلات');return;}
+   if(Platform.isAndroid){
+    final notificationStatus=await Permission.notification.request();
+    if(!notificationStatus.isGranted&&mounted){
+     msg(context,'اسمح بإشعارات وصلني حتى يظهر إشعار خدمة تتبع الموقع أثناء تشغيلها.');
+    }
+   }
    if(Platform.isAndroid&&permission!=LocationPermission.always){
     if(mounted)msg(context,'لضمان استمرار ظهورك للسائقين ومشاركة موقعك بعد تصغير التطبيق، افتح إعدادات صلاحية الموقع واختر السماح طوال الوقت.');
     await Geolocator.openAppSettings();
