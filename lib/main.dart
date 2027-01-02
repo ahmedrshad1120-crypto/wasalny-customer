@@ -315,8 +315,19 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
     }
    }
    if(Platform.isAndroid&&permission!=LocationPermission.always){
-    if(mounted)msg(context,'لضمان استمرار ظهورك للسائقين ومشاركة موقعك بعد تصغير التطبيق، افتح إعدادات صلاحية الموقع واختر السماح طوال الوقت.');
-    await Geolocator.openAppSettings();
+    if(!mounted)return;
+    final openSettings=await showDialog<bool>(
+     context:context,
+     builder:(dialogContext)=>AlertDialog(
+      title:const Text('تفعيل تتبع الموقع في الخلفية'),
+      content:const Text('حتى يستمر تحديث موقعك عند تصغير التطبيق وأثناء الرحلة، نحتاج اختيار «السماح طوال الوقت» من إعدادات الموقع.'),
+      actions:[
+       TextButton(onPressed:()=>Navigator.pop(dialogContext,false),child:const Text('ليس الآن')),
+       FilledButton(onPressed:()=>Navigator.pop(dialogContext,true),child:const Text('فتح الإعدادات')),
+      ],
+     ),
+    );
+    if(openSettings==true)await Geolocator.openAppSettings();
     return;
    }
    final LocationSettings trackingSettings = Platform.isAndroid
