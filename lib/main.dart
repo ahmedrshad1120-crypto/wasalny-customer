@@ -333,8 +333,39 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
  final Set<String> _knownAvailableTripIds=<String>{};
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);registerWasalnyPushDevice();loadAlertSettings();_watchDriverPayments();alertSettingsTimer=Timer.periodic(const Duration(minutes:1),(_)=>loadAlertSettings());refresh();}
- @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&approval=='approved'&&!_resumeCheckRunning){_restartLocationTracking();}}
- Future<void> _restartLocationTracking()async{_resumeCheckRunning=true;try{await locationSubscription?.cancel();locationSubscription=null;presenceHeartbeat?.cancel();presenceHeartbeat=null;await refresh();}finally{_resumeCheckRunning=false;}}
+ @override void didChangeAppLifecycleState(AppLifecycleState state){
+  if(state==AppLifecycleState.resumed&&approval=='approved'&&!_resumeCheckRunning){
+   _restartLocationTracking();
+  }
+ }
+ Future<void> _restartLocationTracking()async{
+  if(_resumeCheckRunning||!mounted)return;
+  _resumeCheckRunning=true;
+  try{
+   // Wait for Android to publish the permission change after returning from Settings.
+   await Future<void>.delayed(const Duration(milliseconds:900));
+   if(!mounted)return;
+   final permission=await Geolocator.checkPermission();
+   final serviceEnabled=await Geolocator.isLocationServiceEnabled();
+   if(!serviceEnabled){
+    if(mounted)msg(context,'فعّل GPS ثم ارجع إلى وصلني.');
+    return;
+   }
+   if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever){
+    if(mounted)msg(context,'لم يتم تفعيل إذن الموقع بعد. اختر السماح طوال الوقت ثم ارجع للتطبيق.');
+    return;
+   }
+   await locationSubscription?.cancel();
+   locationSubscription=null;
+   presenceHeartbeat?.cancel();
+   presenceHeartbeat=null;
+   await refresh();
+  }catch(e){
+   if(mounted)msg(context,'تعذر التحقق من صلاحية الموقع: $e');
+  }finally{
+   _resumeCheckRunning=false;
+  }
+ }
  @override void dispose(){WidgetsBinding.instance.removeObserver(this);locationSubscription?.cancel();presenceHeartbeat?.cancel();alertSettingsTimer?.cancel();_driverPaymentSubscription?.cancel();alertPlayer.dispose();super.dispose();}
  Future<void> loadAlertSettings()async{
   try{
