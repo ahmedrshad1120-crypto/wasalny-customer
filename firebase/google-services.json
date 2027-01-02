@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1042586513634",
+    "project_id": "wasalny-40c5f",
+    "storage_bucket": "wasalny-40c5f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1042586513634:android:ecc45c3ed37b1ebfb66ebb",
+        "android_client_info": {
+          "package_name": "com.wasalny.wasalny_customer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBer38SF5dH4sc82-IO_wb4kit-SDGo13U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
