@@ -284,21 +284,25 @@ class _CustomerState extends State<Customer>{
 class Driver extends StatefulWidget{const Driver({super.key});@override State<Driver> createState()=>_DriverState();}
 class _DriverState extends State<Driver> with WidgetsBindingObserver{
  String approval='pending';bool checking=true;StreamSubscription<Position>? locationSubscription;Timer? presenceHeartbeat;Timer? alertSettingsTimer;bool _resumeCheckRunning=false;
+ StreamSubscription<List<Map<String,dynamic>>>? _driverPaymentSubscription;
+ final Map<String,String> _knownDriverPaymentStatuses=<String,String>{};
+ bool _initialDriverPaymentsLoaded=false;
  final AudioPlayer alertPlayer=AudioPlayer();
- bool alertSoundEnabled=true;String? alertSoundUrl;bool _initialAvailableLoaded=false;
+ bool alertSoundEnabled=true;String? alertSoundUrl;bool farePaidSoundEnabled=true;String? farePaidSoundUrl;bool _initialAvailableLoaded=false;
  final Set<String> _knownAvailableTripIds=<String>{};
  Stream<List<Map<String,dynamic>>> get available=>db.from('trips').stream(primaryKey:['id']).eq('status','requested').order('created_at');
- @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);loadAlertSettings();alertSettingsTimer=Timer.periodic(const Duration(minutes:1),(_)=>loadAlertSettings());refresh();}
+ @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);loadAlertSettings();_watchDriverPayments();alertSettingsTimer=Timer.periodic(const Duration(minutes:1),(_)=>loadAlertSettings());refresh();}
  @override void didChangeAppLifecycleState(AppLifecycleState state){if(state==AppLifecycleState.resumed&&approval=='approved'&&!_resumeCheckRunning){_restartLocationTracking();}}
  Future<void> _restartLocationTracking()async{_resumeCheckRunning=true;try{await locationSubscription?.cancel();locationSubscription=null;presenceHeartbeat?.cancel();presenceHeartbeat=null;await refresh();}finally{_resumeCheckRunning=false;}}
- @override void dispose(){WidgetsBinding.instance.removeObserver(this);locationSubscription?.cancel();presenceHeartbeat?.cancel();alertSettingsTimer?.cancel();alertPlayer.dispose();super.dispose();}
+ @override void dispose(){WidgetsBinding.instance.removeObserver(this);locationSubscription?.cancel();presenceHeartbeat?.cancel();alertSettingsTimer?.cancel();_driverPaymentSubscription?.cancel();alertPlayer.dispose();super.dispose();}
  Future<void> loadAlertSettings()async{
   try{
-   final row=await db.from('app_settings').select('trip_request_sound_path,trip_request_sound_enabled').eq('id',1).maybeSingle();
+   final row=await db.from('app_settings').select('trip_request_sound_path,trip_request_sound_enabled,fare_paid_sound_path,fare_paid_sound_enabled').eq('id',1).maybeSingle();
    if(row==null)return;
    final path=row['trip_request_sound_path']?.toString();
    if(!mounted)return;
-   setState((){alertSoundEnabled=row['trip_request_sound_enabled']!=false;alertSoundUrl=path==null||path.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(path);});
+   final paidPath=row['fare_paid_sound_path']?.toString();
+   setState((){alertSoundEnabled=row['trip_request_sound_enabled']!=false;alertSoundUrl=path==null||path.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(path);farePaidSoundEnabled=row['fare_paid_sound_enabled']!=false;farePaidSoundUrl=paidPath==null||paidPath.isEmpty?null:db.storage.from('trip-alert-sounds').getPublicUrl(paidPath);});
   }catch(_){}
  }
  void _processAvailableTrips(List<Map<String,dynamic>> rows){
@@ -311,6 +315,24 @@ class _DriverState extends State<Driver> with WidgetsBindingObserver{
  Future<void> _playTripAlert()async{
   final url=alertSoundUrl;if(!alertSoundEnabled||url==null||url.isEmpty)return;
   try{await alertPlayer.stop();await alertPlayer.play(UrlSource(url),volume:1.0);}catch(_){}
+ }
+ Future<void> _playFarePaidAlert()async{
+  final url=farePaidSoundUrl;if(!farePaidSoundEnabled||url==null||url.isEmpty)return;
+  try{await alertPlayer.stop();await alertPlayer.play(UrlSource(url),volume:1.0);}catch(_){}
+ }
+ void _watchDriverPayments(){
+  _driverPaymentSubscription=db.from('payments').stream(primaryKey:['id']).listen((rows){
+   if(!_initialDriverPaymentsLoaded){
+    for(final row in rows){_knownDriverPaymentStatuses[row['id'].toString()]=row['status'].toString();}
+    _initialDriverPaymentsLoaded=true;return;
+   }
+   for(final row in rows){
+    final id=row['id'].toString(),status=row['status'].toString();
+    final previous=_knownDriverPaymentStatuses[id];
+    if(previous!=null&&previous!='paid'&&status=='paid')_playFarePaidAlert();
+    _knownDriverPaymentStatuses[id]=status;
+   }
+  },onError:(_){});
  }
  Future<void> _publishLocation(Position position)async{
   final userId=db.auth.currentUser?.id;
